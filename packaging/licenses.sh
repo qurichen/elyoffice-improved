@@ -18,6 +18,9 @@ put() { # into, files...
   done
 }
 put . "$root/LICENSE"
+if [ "$slug" = ely-doc ]; then
+  put watermarks-remover "$root/LICENSES/watermarks-remover-MIT.txt" "$root/docs/file-marks-sources.md"
+fi
 case $slug in
   ely-doc | ely-table | ely-show) crates=(ely-lok) ;;
   ely-pdf | ely-mark) crates=(ely-pdf-engine) ;;

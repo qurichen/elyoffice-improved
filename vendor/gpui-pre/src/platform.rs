@@ -415,8 +415,20 @@ pub trait Platform: 'static {
         directory: &Path,
         suggested_name: Option<&str>,
         _extension: &str,
-    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
-        self.prompt_for_new_path(directory, suggested_name)
+        _separate_overwrite: Option<(&str, &str)>,
+    ) -> oneshot::Receiver<Result<Option<WindowsSaveSelection>>> {
+        let path = self.prompt_for_new_path(directory, suggested_name);
+        let (sender, receiver) = oneshot::channel();
+        self.foreground_executor()
+            .spawn(async move {
+                if let Ok(result) = path.await {
+                    let _ = sender.send(result.map(|path| {
+                        path.map(|path| WindowsSaveSelection { path, existed: None })
+                    }));
+                }
+            })
+            .detach();
+        receiver
     }
     fn can_select_mixed_files_and_dirs(&self) -> bool;
     fn reveal_path(&self, path: &Path);
@@ -3771,4 +3783,13 @@ mod tests {
     fn test_window_button_layout_parse_all_invalid() {
         assert!(WindowButtonLayout::parse("asdfghjkl").is_err());
     }
+}
+
+/// The result of a Windows file-save picker.
+#[cfg(windows)]
+pub struct WindowsSaveSelection {
+    /// The selected destination.
+    pub path: PathBuf,
+    /// Whether the picker found a target before confirmation, when checked.
+    pub existed: Option<bool>,
 }

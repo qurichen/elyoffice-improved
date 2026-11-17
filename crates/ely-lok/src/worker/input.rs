@@ -1,8 +1,7 @@
 use std::io;
-
+pub(super) mod search;
 use super::with_doc;
 use crate::commands::{Arg, Check, Command};
-
 use crate::ffi::Document;
 use crate::history::Step;
 use crate::ipc::{self, Pack, Unpack};
@@ -184,6 +183,7 @@ fn run_checked(
     values: &[&str],
     args: Option<&str>,
 ) -> io::Result<()> {
+    search::check_scope(doc, command.id, values)?;
     let refuse = |why: String| Err(io::Error::other(format!("{}: {why}", command.id)));
     for (arg, value) in command.args.iter().zip(values) {
         if matches!(arg, Arg::Font(_)) && !font_listed(doc, value)? {
@@ -214,6 +214,7 @@ fn run_checked(
     let checked = match command.check {
         Check::Result => match crate::events::take_result(id) {
             Some((_, true)) => Ok(()),
+            Some((_, false)) if command.id == "find.replace_selection" => Err(search::no_matches()),
             outcome => refuse(format!("the kernel reported {outcome:?}")),
         },
         Check::History => match history_count(doc, &history)? {

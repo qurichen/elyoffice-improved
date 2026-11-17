@@ -7,6 +7,7 @@ use std::{
 #[cfg(test)]
 mod tests;
 mod restore;
+pub(crate) use restore::publish as publish_copy;
 mod clock;
 
 /// One recovery point and what it restores (§6.3).

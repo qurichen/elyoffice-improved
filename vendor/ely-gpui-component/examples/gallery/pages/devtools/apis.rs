@@ -26,18 +26,18 @@ fn environments() -> Vec<Environment> {
         secrets: vec!["token".into()],
     };
     vec![
-        env("local", "Local", "localhost:8080", "DEMO_ONLY_LOCAL_TOKEN"),
+        env("local", "Local", "localhost:8080", "INVALID_EXAMPLE_LOCAL"),
         env(
             "staging",
             "Staging",
             "staging.api.example.com",
-            "DEMO_ONLY_STAGING_TOKEN",
+            "INVALID_EXAMPLE_14",
         ),
         env(
             "production",
             "Production",
             "api.example.com",
-            "DEMO_ONLY_PRODUCTION_TOKEN",
+            "INVALID_EXAMPLE_14",
         ),
     ]
 }

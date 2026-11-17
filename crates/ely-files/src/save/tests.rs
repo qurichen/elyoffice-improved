@@ -495,4 +495,4 @@ fn overwrite_resolves_a_conflict_with_the_local_version() {
 mod long;
 
 #[cfg(windows)]
-mod failure;
+pub(super) mod failure;

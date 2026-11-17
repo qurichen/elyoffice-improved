@@ -1,5 +1,12 @@
 # Internal records stay out of source archives.
 agents.md export-ignore
+docs/agents export-ignore
 CLAUDE.md export-ignore
 PRD.md export-ignore
 tasks export-ignore
+/reference export-ignore
+/.work export-ignore
+
+# Shell scripts and engine patches are consumed byte-for-byte on Windows.
+*.sh text eol=lf
+*.patch text eol=lf

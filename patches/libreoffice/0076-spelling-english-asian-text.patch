@@ -1,0 +1,98 @@
+LOK: do not send Asian text to an English spelling dictionary.
+
+Keep English fragments checked without changing document language or text.
+
+--- a/lingucomponent/source/spellcheck/spell/sspellimp.cxx
++++ b/lingucomponent/source/spellcheck/spell/sspellimp.cxx
+@@ -46,6 +46,9 @@
+ #include <rtl/ustrbuf.hxx>
+ #include <rtl/textenc.h>
+ #include <sal/log.hxx>
++#include <unicode/uchar.h>
++#include <unicode/uscript.h>
++#include <optional>
+ 
+ #include <numeric>
+ #include <utility>
+@@ -382,6 +385,54 @@
+     return nRes;
+ }
+ 
++namespace
++{
++std::optional<std::vector<OUString>> asianEnglishWords(const OUString& word)
++{
++    bool asian = false;
++    bool latin = false;
++    sal_Int32 start = -1;
++    std::vector<OUString> parts;
++    auto finish = [&](sal_Int32 end) {
++        if (latin)
++            parts.push_back(word.copy(start, end - start));
++        start = -1;
++        latin = false;
++    };
++    for (sal_Int32 pos = 0; pos < word.getLength();)
++    {
++        const sal_Int32 at = pos;
++        const UChar32 cp = word.iterateCodePoints(&pos);
++        UErrorCode error = U_ZERO_ERROR;
++        const UScriptCode script = uscript_getScript(cp, &error);
++        if (U_FAILURE(error))
++            return std::nullopt;
++        if (script == USCRIPT_HAN || script == USCRIPT_HIRAGANA || script == USCRIPT_KATAKANA
++            || script == USCRIPT_HANGUL || script == USCRIPT_BOPOMOFO)
++        {
++            asian = true;
++            finish(at);
++        }
++        else if (script == USCRIPT_LATIN || script == USCRIPT_COMMON || script == USCRIPT_INHERITED)
++        {
++            if (script == USCRIPT_LATIN || u_isdigit(cp) || script == USCRIPT_INHERITED
++                || cp == 0x27 || cp == 0x2019 || cp == 0x2018 || cp == 0x2d)
++            {
++                if (start < 0)
++                    start = at;
++                latin |= script == USCRIPT_LATIN;
++            }
++            else
++                finish(at);
++        }
++        else
++            return std::nullopt;
++    }
++    finish(word.getLength());
++    return asian ? std::make_optional(std::move(parts)) : std::nullopt;
++}
++}
++
+ sal_Bool SAL_CALL SpellChecker::isValid( const OUString& rWord, const Locale& rLocale,
+             const css::uno::Sequence< css::beans::PropertyValue >& rProperties )
+ {
+@@ -395,6 +446,16 @@
+ 
+     // return sal_False to process SPELLML requests (they are longer than the header)
+     if (rWord.match(SPELL_XML, 0) && (rWord.getLength() > 10)) return false;
++
++    if (rLocale.Language.equalsIgnoreAsciiCase("en"))
++        if (auto words = asianEnglishWords(rWord))
++        {
++            for (const auto& part : *words)
++                if (!isValid(part, rLocale, rProperties))
++                    return false;
++            return true;
++        }
++
+ 
+     // Get property values to be used.
+     // These are be the default values set in the SN_LINGU_PROPERTIES
+--- a/lingucomponent/Library_spell.mk
++++ b/lingucomponent/Library_spell.mk
+@@ -38,6 +38,7 @@
+ 	boost_headers \
+ 	hunspell \
+ 	icuuc \
++	icu_headers \
+ ))
+ 
+ $(eval $(call gb_Library_add_exception_objects,spell,\

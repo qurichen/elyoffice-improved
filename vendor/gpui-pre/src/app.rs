@@ -1796,8 +1796,10 @@ impl App {
         directory: &Path,
         suggested_name: Option<&str>,
         extension: &str,
-    ) -> oneshot::Receiver<Result<Option<PathBuf>>> {
-        self.platform.prompt_for_new_file(directory, suggested_name, extension)
+        separate_overwrite: Option<(&str, &str)>,
+    ) -> oneshot::Receiver<Result<Option<crate::WindowsSaveSelection>>> {
+        self.platform
+            .prompt_for_new_file(directory, suggested_name, extension, separate_overwrite)
     }
 
     /// Reveals the specified path at the platform level, such as in Finder on macOS.

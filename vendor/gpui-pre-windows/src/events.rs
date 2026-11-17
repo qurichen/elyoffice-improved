@@ -19,6 +19,8 @@ use windows::{
 
 use crate::*;
 use gpui::*;
+use crate::return_key::{self, Stage as ReturnKeyStage};
+use crate::return_dispatch::{self, WM_RETURN_KEYDOWN, WM_RETURN_SYSKEYDOWN};
 
 pub(crate) const WM_GPUI_CURSOR_STYLE_CHANGED: u32 = WM_USER + 1;
 pub(crate) const WM_GPUI_CLOSE_ONE_WINDOW: u32 = WM_USER + 2;
@@ -86,6 +88,9 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN | WM_GPUI_KEYDOWN | WM_RETURN_KEYDOWN | WM_RETURN_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP | WM_CHAR) {
+            return_key::trace(handle, wparam, ReturnKeyStage::Received(msg));
+        }
         let handled = match msg {
             // `DefWindowProc` answers `MA_NOACTIVATE` for a left click on `HTCAPTION`.
             // The activation is only triggered when `DefWindowProc` handles the following `WM_NCLBUTTONDOWN`.
@@ -151,7 +156,11 @@ impl WindowsWindowInner {
             WM_MOUSEHWHEEL => self.handle_mouse_horizontal_wheel_msg(handle, wparam, lparam),
             WM_SYSKEYUP => self.handle_syskeyup_msg(wparam, lparam),
             WM_KEYUP => self.handle_keyup_msg(wparam, lparam),
-            WM_GPUI_KEYDOWN => self.handle_keydown_msg(wparam, lparam),
+            WM_GPUI_KEYDOWN => self.handle_keydown_msg(handle, wparam, lparam),
+            WM_RETURN_KEYDOWN | WM_RETURN_SYSKEYDOWN => return_dispatch::dispatch(
+                handle, msg, wparam, lparam,
+                || self.handle_keydown_msg(handle, wparam, lparam),
+            ),
             WM_CHAR => self.handle_char_msg(wparam),
             WM_IME_STARTCOMPOSITION => self.handle_ime_position(handle),
             WM_IME_COMPOSITION => self.handle_ime_composition(handle, lparam),
@@ -437,7 +446,7 @@ impl WindowsWindowInner {
 
     // It's a known bug that you can't trigger `ctrl-shift-0`. See:
     // https://superuser.com/questions/1455762/ctrl-shift-number-key-combination-has-stopped-working-for-a-few-numbers
-    fn handle_keydown_msg(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
+    fn handle_keydown_msg(&self, handle: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
         let Some(input) = handle_key_event(
             wparam,
             lparam,
@@ -450,10 +459,12 @@ impl WindowsWindowInner {
                 })
             },
         ) else {
+            return_key::trace(handle, wparam, ReturnKeyStage::Unmapped);
             return Some(1);
         };
 
         let Some(mut func) = self.state.callbacks.input.take() else {
+            return_key::trace(handle, wparam, ReturnKeyStage::CallbackUnavailable);
             return Some(1);
         };
 
@@ -461,6 +472,7 @@ impl WindowsWindowInner {
 
         self.state.callbacks.input.set(Some(func));
 
+        return_key::trace(handle, wparam, ReturnKeyStage::Delivered(!handled));
         if handled { Some(0) } else { Some(1) }
     }
 

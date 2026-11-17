@@ -18,6 +18,9 @@ mod show;
 mod table;
 mod tools;
 mod translation;
+mod marks;
+mod marks_backend;
+mod utilities;
 mod tree;
 mod tree_ops;
 mod tree_places;
@@ -168,6 +171,9 @@ fn catalogs() -> (Catalog, Catalog) {
         .chain(refs::EN)
         .chain(tools::EN)
         .chain(translation::EN)
+        .chain(marks::EN)
+        .chain(marks_backend::EN)
+        .chain(utilities::EN)
         .chain(table::EN)
         .chain(calc::EN)
         .chain(data::EN)
@@ -193,6 +199,9 @@ fn catalogs() -> (Catalog, Catalog) {
         .chain(refs::ZH_CN)
         .chain(tools::ZH_CN)
         .chain(translation::ZH_CN)
+        .chain(marks::ZH_CN)
+        .chain(marks_backend::ZH_CN)
+        .chain(utilities::ZH_CN)
         .chain(table::ZH_CN)
         .chain(calc::ZH_CN)
         .chain(data::ZH_CN)

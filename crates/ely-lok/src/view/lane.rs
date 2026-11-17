@@ -10,7 +10,7 @@ use futures::{StreamExt, channel::mpsc, select_biased};
 use gpui::Context;
 
 use super::input::{Back, Input};
-use super::{Geom, LokError, LokView, Reported, TILE_TWIPS};
+use super::{Geom, LokError, LokView, Operation, OperationFinished, Reported, TILE_TWIPS};
 use crate::{Doc, Tile, Worker};
 
 /// An input slower than this is logged as a warning.
@@ -25,7 +25,7 @@ pub(super) struct Job {
 /// What came back from the lane.
 enum Landed {
     /// Sequence, whether it edits, whether it switched part, outcome.
-    Input(u64, bool, bool, (io::Result<Option<Back>>, Option<u64>)),
+    Input(u64, bool, bool, Option<Operation>, (io::Result<Option<Back>>, Option<u64>)),
     Tile(Job, io::Result<Tile>),
 }
 
@@ -49,6 +49,7 @@ impl LokView {
                             let Some((seq, input, sent)) = input else { break };
                             let (waited, edits) = (sent.elapsed().as_millis(), input.edits());
                             let switched = matches!(input, super::input::Input::Part(_));
+                            let completion = input.completion();
                             let outcome = super::input::run(&worker, &doc, input);
                             let took = sent.elapsed().as_millis();
                             if took > SLOW_MS {
@@ -56,7 +57,7 @@ impl LokView {
                             } else {
                                 log::debug!("lok: input {seq} waited {waited}, took {took} ms");
                             }
-                            Landed::Input(seq, edits, switched, outcome)
+                            Landed::Input(seq, edits, switched, completion, outcome)
                         }
                         job = tile_queue.next() => {
                             let Some(job) = job else { break };
@@ -99,7 +100,7 @@ impl LokView {
         let mut reported = false;
         for landed in batch {
             match landed {
-                Landed::Input(seq, edits, switched, outcome) => {
+                Landed::Input(seq, edits, switched, completion, outcome) => {
                     self.applied = seq;
                     // Same tile keys, another slide or sheet.
                     if switched {
@@ -107,6 +108,7 @@ impl LokView {
                     }
                     self.edited += u64::from(edits);
                     let (outcome, now) = outcome;
+                    let notice = super::feedback::finished(&outcome, completion);
                     self.pointer_input.landed(seq, now, &self.doc);
                     // A plain key took nothing; the menu may return.
                     let taken = matches!(outcome, Ok(Some(Back::Completed(true))));
@@ -116,13 +118,18 @@ impl LokView {
                     }
                     self.seen_revision(now.unwrap_or(0));
                     match outcome {
-                        Ok(Some(Back::Copied(copied))) => self.copied = Some(copied),
+                        Ok(Some(Back::Copied(copied))) => self.copied = copied,
                         Ok(Some(Back::Shown(part))) if part != self.part => {
                             // The worker turned in order.
                             self.part = part;
                             self.invalidate(cx);
                         }
-                        Ok(Some(Back::Shown(_) | Back::Completed(_))) => {}
+                        Ok(Some(Back::Shown(_) | Back::Completed(_) | Back::Empty)) => {}
+                        Ok(Some(Back::SearchSelectionReset)) => {
+                            if self.search_input < seq {
+                                self.search_input = 0;
+                            }
+                        }
                         Ok(None) => {}
                         Err(error) if crate::is_nothing(&error) => log::info!("lok: nothing to undo or redo"),
                         Err(error) => {
@@ -131,6 +138,9 @@ impl LokView {
                         }
                     }
                     reported = true;
+                    if let Some(operation) = notice {
+                        cx.emit(OperationFinished(operation));
+                    }
                 }
                 Landed::Tile(job, tile) => self.finish_tile(job.key, job.geom, tile, cx),
             }

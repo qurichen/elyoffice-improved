@@ -33,11 +33,13 @@ pub struct Extra {
 pub struct Docs {
     pub core: Core<Docs>,
     pub dialog: Option<Dialog>,
+    pub trace_mode: bool,
     pub props: Entity<Props>,
     pub review: Entity<Review>,
     /// What the right column shows.
     pub side: Side,
     pub offer: Option<ely_office::menu::Offer<ely_lok::menu::Offered>>,
+    pub(crate) menu_at: Option<ely_lok::RequestRead>,
     pub merge: Entity<crate::merge::Merge>,
     pub navigator: Entity<crate::navigate::Navigator>,
     /// The left column shows the navigator.
@@ -48,6 +50,7 @@ pub struct Docs {
     pub going: Option<(u64, u64, u64, ely_lok::Rect)>,
     /// Dialog reads asked; a dialog or tab change voids older.
     pub dialog_asked: u64,
+    pub(crate) marks_read: Option<crate::filemarks::ReadJob>,
     dialog_seen: Seen,
 }
 
@@ -125,6 +128,11 @@ pub fn open(app: AppId, window: &mut Window, cx: &mut App) -> Entity<Root> {
             Some(commands::CONTEXT),
         ),
         gpui::KeyBinding::new(
+            if cfg!(target_os = "macos") { "cmd-alt-f" } else { "ctrl-h" },
+            ely_office::OpenReplace,
+            Some(commands::CONTEXT),
+        ),
+        gpui::KeyBinding::new(
             "secondary-[",
             crate::navigate::GoBack,
             Some(commands::CONTEXT),
@@ -135,7 +143,7 @@ pub fn open(app: AppId, window: &mut Window, cx: &mut App) -> Entity<Root> {
         gpui::Menu::new(ely_ui::i18n::text(cx, "menu.view", &[])).items(ely_office::zoom_items(false, cx)),
         crate::insert::menu(cx),
         crate::review::menu(cx),
-        crate::merge::menu(cx),
+        crate::utilities::menu(cx),
         crate::translate::menu(cx),
     ];
     let root = ely_ui::document_root(app, docs.clone().into(), &ely_ui::commands::FILE, menus, window, cx);
@@ -182,16 +190,19 @@ impl Docs {
         Docs {
             core: Core::new(worker, work, cx),
             dialog: None,
+            trace_mode: false,
             props,
             review,
             side: Side::Props,
             offer: None,
+            menu_at: None,
             merge,
             navigator,
             navigating: true,
             back: Vec::new(),
             going: None,
             dialog_asked: 0,
+            marks_read: None,
             dialog_seen: (None, None, None),
         }
     }
@@ -233,12 +244,23 @@ impl Render for Docs {
             .size_full()
             .key_context(commands::CONTEXT)
             .track_focus(&self.core.focus)
+            .on_drop(cx.listener(Self::on_files_drop))
             .on_action(cx.listener(Self::on_new))
             .on_action(cx.listener(Self::on_open))
             .on_action(cx.listener(Self::on_save))
             .on_action(cx.listener(Self::on_save_as))
             .on_action(cx.listener(Self::on_close_tab))
             .on_action(cx.listener(Self::on_translate))
+            .on_action(cx.listener(Self::on_write))
+            .on_action(cx.listener(Self::on_traces))
+            .on_action(cx.listener(Self::on_file_marks))
+            .on_action(cx.listener(Self::on_current_marks))
+            .on_action(cx.listener(Self::on_trace_mode))
+            .on_action(cx.listener(Self::on_properties))
+            .on_action(cx.listener(Self::on_transcribe))
+            .on_action(cx.listener(Self::on_spelling_enable))
+            .on_action(cx.listener(Self::on_spelling_disable))
+            .on_action(cx.listener(Self::on_fonts))
             .child(shell)
             .children(self.core_dialog(cx))
             .children(self.dialog_element(window, cx));

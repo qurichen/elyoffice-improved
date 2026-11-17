@@ -24,7 +24,7 @@ actions!(doc, [MailMerge]);
 pub fn menu(cx: &gpui::App) -> gpui::Menu {
     let label = |key: &str| Docs::text(cx, key, &[]);
     gpui::Menu::new(label("menu.tools")).items([
-        gpui::MenuItem::action(label("office.find.open"), ely_office::FindReplace),
+        gpui::MenuItem::action(label("office.find.open"), ely_office::OpenReplace),
         gpui::MenuItem::action(label("doc.merge.open"), MailMerge),
         gpui::MenuItem::separator(),
         gpui::MenuItem::action(label("doc.nav.open"), crate::navigate::ToggleNavigator),

@@ -6,11 +6,10 @@ use std::{
 };
 
 use gpui::SharedString;
-use quick_xml::{
-    events::Event,
-    name::{Namespace, ResolveResult},
-    reader::NsReader,
-};
+mod macros;
+
+#[cfg(test)]
+use macros::ole_has_vba;
 
 use crate::{Engine, Kind};
 
@@ -60,98 +59,7 @@ pub fn macro_risk(kind: &Kind, path: &Path) -> io::Result<bool> {
     if macros.contains(&extension(path).as_str()) {
         return Ok(true);
     }
-    let bytes = std::fs::read(path)?;
-    if bytes.starts_with(b"PK\x03\x04") {
-        let names = zip_names(&bytes)?;
-        return Ok(names
-            .iter()
-            .any(|name| name.ends_with("vbaProject.bin") || name.starts_with("Basic/")));
-    }
-    if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
-        return Ok(ole_has_vba(&bytes));
-    }
-    flat_odf_has_basic(&bytes)
-}
-
-/// The office namespace that carries Basic libraries.
-const OOO: &[u8] = b"http://openoffice.org/2004/office";
-
-/// Whether flat ODF embeds a Basic library, namespaces in scope.
-fn flat_odf_has_basic(bytes: &[u8]) -> io::Result<bool> {
-    let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    if !text.trim_ascii_start().starts_with(b"<") {
-        return Ok(false);
-    }
-    let mut reader = NsReader::from_reader(text);
-    let mut buf = Vec::new();
-    loop {
-        let (bound, event) = reader
-            .read_resolved_event_into(&mut buf)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        match (bound, event) {
-            (ResolveResult::Bound(Namespace(OOO)), Event::Start(tag) | Event::Empty(tag))
-                if tag.local_name().as_ref() == b"library-embedded" =>
-            {
-                return Ok(true);
-            }
-            (_, Event::Eof) => return Ok(false),
-            _ => {}
-        }
-        buf.clear();
-    }
-}
-
-/// The entry names in a zip's central directory.
-fn zip_names(bytes: &[u8]) -> io::Result<Vec<String>> {
-    let bad = || io::Error::new(io::ErrorKind::InvalidData, "a damaged zip directory");
-    let u16_at = |at: usize| {
-        bytes
-            .get(at..at + 2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
-    };
-    let u32_at = |at: usize| {
-        bytes
-            .get(at..at + 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
-    };
-    let end = (0..bytes.len().saturating_sub(21))
-        .rev()
-        .find(|&at| bytes[at..].starts_with(b"PK\x05\x06"))
-        .ok_or_else(bad)?;
-    let (count, mut at) = (
-        u16_at(end + 10).ok_or_else(bad)?,
-        u32_at(end + 16).ok_or_else(bad)?,
-    );
-    let mut names = Vec::with_capacity(count);
-    for _ in 0..count {
-        if !bytes
-            .get(at..)
-            .is_some_and(|rest| rest.starts_with(b"PK\x01\x02"))
-        {
-            return Err(bad());
-        }
-        let name_len = u16_at(at + 28).ok_or_else(bad)?;
-        let skip = u16_at(at + 30).ok_or_else(bad)? + u16_at(at + 32).ok_or_else(bad)?;
-        let name = bytes.get(at + 46..at + 46 + name_len).ok_or_else(bad)?;
-        names.push(String::from_utf8_lossy(name).into_owned());
-        at += 46 + name_len + skip;
-    }
-    Ok(names)
-}
-
-/// Whether an OLE file has a `_VBA_PROJECT` directory entry.
-fn ole_has_vba(bytes: &[u8]) -> bool {
-    let name: Vec<u8> = "_VBA_PROJECT"
-        .encode_utf16()
-        .flat_map(u16::to_le_bytes)
-        .collect();
-    // 128-byte entries: name, byte length, type 2.
-    bytes.get(512..).unwrap_or_default().chunks_exact(128)
-        .any(|entry| {
-            entry.starts_with(&name)
-                && u16::from_le_bytes([entry[64], entry[65]]) as usize == name.len() + 2
-                && entry[66] == 2
-        })
+    macros::scan(&mut std::fs::File::open(path)?)
 }
 
 /// A path's file name for tab titles.

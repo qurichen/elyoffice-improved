@@ -1,7 +1,7 @@
 use std::{ops::Range, rc::Rc};
 
 use gpui::{
-    App, ElementId, Entity, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
+    AnyElement, App, ElementId, Entity, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
     div, prelude::*,
 };
 
@@ -64,6 +64,8 @@ pub struct FindWidget {
     replace: Option<Entity<TextInput>>,
     options: FindOptions,
     matches: Result<(Option<usize>, usize), SharedString>,
+    scope: Option<SharedString>,
+    footer: Option<AnyElement>,
     on_options: Option<OnOptions>,
     on_step: Option<OnBool>,
     on_replace: Option<OnBool>,
@@ -89,6 +91,8 @@ impl FindWidget {
             replace: None,
             options: FindOptions::default(),
             matches: Ok((current, total)),
+            scope: None,
+            footer: None,
             on_options: None,
             on_step: None,
             on_replace: None,
@@ -105,6 +109,17 @@ impl FindWidget {
 
     pub fn options(mut self, options: FindOptions) -> Self {
         self.options = options;
+        self
+    }
+
+    /// Replaces document-wide match controls with a scope hint.
+    pub fn scope_message(mut self, message: SharedString) -> Self {
+        self.scope = Some(message);
+        self
+    }
+
+    pub fn footer(mut self, footer: impl IntoElement) -> Self {
+        self.footer = Some(footer.into_any_element());
         self
     }
 
@@ -213,6 +228,7 @@ impl RenderOnce for FindWidget {
                 })
         };
         let showing = self.replace.is_some();
+        let scoped = self.scope.is_some();
         let row = || div().flex().items_center().gap_1();
         div()
             .w(theme.label_width() * 2.75)
@@ -280,7 +296,7 @@ impl RenderOnce for FindWidget {
                             |next, on| next.regex = on,
                         ))
                     })
-                    .child(
+                    .when(!scoped, |row| row.child(
                         div()
                             .w(theme.label_width() * 0.5)
                             .text_center()
@@ -306,7 +322,7 @@ impl RenderOnce for FindWidget {
                         found,
                         self.on_step.clone(),
                         true,
-                    ))
+                    )))
                     .children(self.on_close.clone().map(|close| {
                         IconButton::new((self.id.clone(), "close"), IconName::X)
                             .variant(ButtonVariant::Ghost)
@@ -327,7 +343,7 @@ impl RenderOnce for FindWidget {
                             .min_w_0()
                             .child(Input::new(field).size(ControlSize::Sm)),
                     )
-                    .child(
+                    .when(!scoped, |row| row.child(
                         Button::new(
                             (self.id.clone(), "replace"),
                             i18n::text(cx, "find.replace", &[]),
@@ -350,8 +366,10 @@ impl RenderOnce for FindWidget {
                         .when_some(all, |button, all| {
                             button.on_click(move |_, window, cx| all(true, window, cx))
                         }),
-                    )
+                    ))
             }))
+            .children(self.scope.map(|message| div().text_color(colors.fg_muted).child(message)))
+            .children(self.footer)
     }
 }
 

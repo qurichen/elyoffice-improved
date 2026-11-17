@@ -138,6 +138,7 @@ impl Docs {
         }
         let suggestions = offered.spelling.as_ref().map_or(0, |spelling| spelling.suggestions.len());
         log::info!("doc: {suggestions} suggestions");
+        self.menu_at = Some(view.read(cx).request_read());
         self.offer = Some(Offer::new(self.offer.as_ref(), id, offered, at));
         cx.notify();
     }
@@ -148,7 +149,8 @@ impl Docs {
             .offer
             .as_ref()
             .filter(|offer| Some(offer.tab) == self.core.active)?;
-        Some(offer.host("doc-menu", menu_of(&cx.entity(), &offer.what, cx)))
+        let at = self.menu_at.clone()?;
+        Some(offer.host("doc-menu", menu_of(&cx.entity(), offer.tab, at, &offer.what, cx)))
     }
 
     /// Runs one menu row.
@@ -196,7 +198,7 @@ impl Docs {
 }
 
 /// Spelling first, then the clipboard row, then the target's rows.
-pub(crate) fn menu_of(this: &Entity<Docs>, offered: &Offered, cx: &App) -> Menu {
+pub(crate) fn menu_of(this: &Entity<Docs>, tab: u64, at: ely_lok::RequestRead, offered: &Offered, cx: &App) -> Menu {
     let item = |pick: Pick| {
         let this = this.clone();
         MenuItem::new(Docs::text(cx, menu::Pick::row(pick).0, &[]))
@@ -231,7 +233,20 @@ pub(crate) fn menu_of(this: &Entity<Docs>, offered: &Offered, cx: &App) -> Menu 
         Target::Text => TEXT,
         Target::Cell | Target::Object | Target::Picture | Target::Slide => unreachable!("offer_menu refuses them"),
     };
-    menu::entries(menu, rows, cx, |pick| pick.on(offered), item)
+    let mut menu = menu::entries(menu, rows, cx, |pick| pick.on(offered), item);
+    if matches!(offered.target, Target::Text | Target::Table) {
+        menu = menu.separator();
+        for (key, action) in [
+            ("selection.translate", crate::utilities::selection::Action::Translate),
+            ("selection.transcribe", crate::utilities::selection::Action::Transcribe),
+        ] {
+            let (this, at) = (this.clone(), at.clone());
+            menu = menu.item(MenuItem::new(Docs::text(cx, key, &[]))
+                .disabled(!offered.allows(".uno:Copy"))
+                .on_click(move |_, cx| this.update(cx, |docs, cx| docs.selection_menu_action(tab, &at, action, cx))));
+        }
+    }
+    menu
 }
 
 #[cfg(test)]

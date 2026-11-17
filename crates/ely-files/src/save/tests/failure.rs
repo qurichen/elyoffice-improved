@@ -100,3 +100,118 @@ fn an_external_change_is_kept_when_the_draft_saves_as_a_copy() {
     assert_eq!(fs::read(&copy).unwrap(), b"my unsaved draft");
     assert_eq!(session.state(), SaveState::Saved);
 }
+
+const COMPETING_CONTENT: &[u8] = b"created independently before the move";
+const CHILD_TEST: &str = "save::tests::failure::create_competing_save_target";
+
+thread_local! {
+    static AFTER_SYNC: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(in crate::save) fn run_after_sync() {
+    if let Some(hook) = AFTER_SYNC.with(|slot| slot.take()) {
+        hook();
+    }
+}
+
+struct ClearAfterSync;
+
+impl Drop for ClearAfterSync {
+    fn drop(&mut self) {
+        AFTER_SYNC.with(|slot| slot.take());
+    }
+}
+
+#[test]
+#[ignore = "subprocess fixture for the Windows Save As race test"]
+fn create_competing_save_target() {
+    use std::io::Write as _;
+    let mut file = fs::File::create_new("target.docx").expect("create the competing target");
+    file.write_all(COMPETING_CONTENT).expect("write competing bytes");
+    file.sync_all().expect("flush competing bytes");
+}
+
+#[test]
+fn save_as_new_refuses_a_target_created_before_move() {
+    use sha2::{Digest as _, Sha256};
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let source = dir.path().join("source.docx");
+    let target = dir.path().join("target.docx");
+    fs::write(&source, b"original source").expect("write source");
+    let mut session = dirty(&source);
+    let revision = session.revision();
+    let saved_revision = session.saved_revision();
+    assert!(!target.try_exists().expect("check target before selection"));
+
+    let root = dir.path().to_path_buf();
+    let _reset = ClearAfterSync;
+    AFTER_SYNC.with(|slot| {
+        let previous = slot.replace(Some(Box::new(move || {
+            let child = std::process::Command::new(std::env::current_exe().expect("test executable"))
+                .current_dir(&root)
+                .args(["--exact", CHILD_TEST, "--ignored"])
+                .output()
+                .expect("launch competing process");
+            let stdout = String::from_utf8_lossy(&child.stdout);
+            assert!(child.status.success() && stdout.contains("1 passed"), "{stdout}");
+            let written = fs::read(root.join("target.docx")).expect("read competing file");
+            assert_eq!(Sha256::digest(written), Sha256::digest(COMPETING_CONTENT));
+        })));
+        assert!(previous.is_none(), "only one pause per save");
+    });
+
+    let result = crate::save_as_selected(&mut session, &target, b"edited draft", Some(false).into());
+    assert_eq!(
+        Sha256::digest(fs::read(&target).expect("read target after save")),
+        Sha256::digest(COMPETING_CONTENT),
+        "competing file hash changed after save"
+    );
+    assert!(
+        matches!(&result, Err(SaveError::Io(error))
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && error.get_ref().is_some_and(|cause| cause.is::<crate::SaveAsTargetExists>())),
+        "the save must report the selected target collision"
+    );
+    assert_eq!(session.state(), SaveState::SaveFailed);
+    assert_eq!(session.revision(), revision);
+    assert_eq!(session.saved_revision(), saved_revision);
+    assert_ne!(session.revision(), session.saved_revision());
+    assert_eq!(session.path(), Some(source.as_path()));
+    assert_eq!(fs::read(source).expect("read source"), b"original source");
+    let mut names: Vec<_> = fs::read_dir(dir.path())
+        .expect("read test directory")
+        .map(|entry| entry.expect("directory entry").file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["source.docx", "target.docx"]);
+}
+
+#[test]
+fn save_as_selected_creates_a_new_target_without_a_race() {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let source = dir.path().join("source.docx");
+    let target = dir.path().join("target.docx");
+    fs::write(&source, b"source").expect("write source");
+    let mut session = dirty(&source);
+    crate::save_as_selected(&mut session, &target, b"draft", Some(false).into()).expect("save new target");
+    assert_eq!(fs::read(&target).expect("read target"), b"draft");
+    assert_eq!(session.path(), Some(target.as_path()));
+    assert_eq!(session.state(), SaveState::Saved);
+}
+
+#[test]
+fn save_as_selected_true_and_unknown_keep_legacy_overwrite() {
+    for existed in [Some(true), None] {
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let source = dir.path().join("source.docx");
+        let target = dir.path().join("target.docx");
+        fs::write(&source, b"source").expect("write source");
+        fs::write(&target, b"existing target").expect("write existing target");
+        let mut session = dirty(&source);
+        crate::save_as_selected(&mut session, &target, b"draft", existed.into()).expect("replace target");
+        assert_eq!(fs::read(target).expect("read target"), b"draft");
+        assert_eq!(session.state(), SaveState::Saved);
+    }
+}

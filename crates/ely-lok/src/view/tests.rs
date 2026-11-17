@@ -10,6 +10,7 @@ mod guards;
 mod input;
 mod large;
 mod lifetime;
+mod pointer;
 use ely_ui::testing::reap_on_quit;
 mod show_borders;
 mod theme;

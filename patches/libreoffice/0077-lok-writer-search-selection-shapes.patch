@@ -1,0 +1,31 @@
+LOK Writer: keep search within the selected text range.
+
+Skip shape text when searching a Writer text selection.
+
+--- a/sw/source/core/crsr/findtxt.cxx
++++ b/sw/source/core/crsr/findtxt.cxx
+@@ -503,10 +503,14 @@
+         SwWrtShell* const pWrtShell = pDocShell ? pDocShell->GetWrtShell() : nullptr;
+         SwPostItMgr* const pPostItMgr = pWrtShell ? pWrtShell->GetPostItMgr() : nullptr;
+ 
++        // A LOK text selection does not include the text of anchored shapes.
++        const bool bLokSelection = comphelper::LibreOfficeKit::isActive()
++                                   && xSearchItem->GetSelection();
++
+         // If there is an active text edit, then search there.
+         bool bEndedTextEdit = false;
+         SdrView* pSdrView = pWrtShell ? pWrtShell->GetDrawView() : nullptr;
+-        if (pSdrView)
++        if (pSdrView && !bLokSelection)
+         {
+             // If the edited object is not anchored to this node, then ignore it.
+             SdrObject* pObject = pSdrView->GetTextEditObject();
+@@ -544,7 +548,7 @@
+             }
+         }
+ 
+-        if (comphelper::LibreOfficeKit::isActive())
++        if (comphelper::LibreOfficeKit::isActive() && !bLokSelection)
+         {
+             // Writer and editeng selections are not supported in parallel.
+             SvxSearchItem* pSearchItem = SwView::GetSearchItem();

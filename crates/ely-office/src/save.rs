@@ -59,7 +59,7 @@ pub trait Saving: Host {
         let format = match files::kept_format(&Self::KIND, &path) {
             Ok(format) => format,
             Err(error) => {
-                return self.finish(id, Err(SaveError::Io(error)), None, then, window, cx);
+                return self.finish(id, Err(SaveError::Io(error)), None, false, then, window, cx);
             }
         };
         self.exported(id, format, then, true, cx, move |host, bytes, _, _| {
@@ -145,10 +145,10 @@ pub trait Saving: Host {
                     || Self::Engine::edit_pending(view.read(cx));
                 match then {
                     Some(after) if changed && saved.is_ok() => {
-                        host.finish(id, saved, history, None, window, cx);
+                        host.finish(id, saved, history, changed, None, window, cx);
                         host.request_close(id, after, window, cx);
                     }
-                    then => host.finish(id, saved, history, then, window, cx),
+                    then => host.finish(id, saved, history, changed, then, window, cx),
                 }
                 for (_, save) in queued {
                     save(host, window, cx);
@@ -175,10 +175,18 @@ pub trait Saving: Host {
         let chosen =
             cx.prompt_for_new_path(&dir, Some(&format!("{stem}.{}", Self::KIND.save_as[0])));
         #[cfg(windows)]
+        let overwrite = (Self::KIND.app == ely_platform::AppId::Doc).then(|| {
+            (
+                text(cx, "office.save_as.overwrite", &[]),
+                text(cx, "office.save_as.folder_missing", &[]),
+            )
+        });
+        #[cfg(windows)]
         let chosen = cx.prompt_for_new_file(
             &dir,
             Some(&format!("{stem}.{}", Self::KIND.save_as[0])),
             Self::KIND.save_as[0],
+            overwrite.as_ref().map(|(question, missing)| (&**question, &**missing)),
         );
         cx.spawn(async move |this, cx| {
             let chosen = match chosen.await {
@@ -188,7 +196,12 @@ pub trait Saving: Host {
             };
             in_window(&this, cx, |host, window, cx| {
                 match chosen {
-                    Ok(Some(path)) => return host.write_as(id, path, then, window, cx),
+                    Ok(Some(path)) => {
+                        #[cfg(windows)]
+                        return host.write_as_selected(id, path, then, window, cx);
+                        #[cfg(not(windows))]
+                        return host.write_as(id, path, then, window, cx);
+                    }
                     Ok(None) => log::info!("office: the save panel was cancelled"),
                     Err(error) => host.panel_failed(&error, cx),
                 }
@@ -201,6 +214,25 @@ pub trait Saving: Host {
         .detach_and_log_err(cx);
     }
 
+    #[cfg(windows)]
+    fn write_as_selected(
+        &mut self,
+        id: u64,
+        selected: gpui::WindowsSaveSelection,
+        then: Option<After>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if Self::KIND.app != ely_platform::AppId::Doc {
+            return self.write_as(id, selected.path, then, window, cx);
+        }
+        let mode = ely_files::SaveTargetMode::from(selected.existed);
+        self.write_as_using(
+            id, selected.path, then, window, cx,
+            move |session, path, bytes| ely_files::save_as_selected(session, path, bytes, mode),
+        );
+    }
+
     /// Writes `id` to `path`; conversions need new files.
     fn write_as(
         &mut self,
@@ -210,14 +242,27 @@ pub trait Saving: Host {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.write_as_using(id, path, then, _window, cx, ely_files::save_as);
+    }
+
+    fn write_as_using(
+        &mut self,
+        id: u64,
+        path: PathBuf,
+        then: Option<After>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+        write: impl FnOnce(&mut ely_files::Session, &Path, &[u8]) -> Result<Saved, SaveError>
+        + 'static,
+    ) {
         if !self.settled(id, cx) {
             return self.when_settled(id, move |host, window, cx| {
-                host.write_as(id, path, then, window, cx)
+                host.write_as_using(id, path, then, window, cx, write)
             });
         }
         if self.exporting(id) {
             return self.after_export(id, move |host, window, cx| {
-                host.write_as(id, path, then, window, cx)
+                host.write_as_using(id, path, then, window, cx, write)
             });
         }
         let name = self.tab(id).map(|tab| tab.name.clone()).unwrap_or_default();
@@ -271,7 +316,7 @@ pub trait Saving: Host {
                 _ => {}
             }
             let session = &mut host.tab_mut(id).expect("open").session;
-            let saved = ely_files::save_as(session, &target, &bytes);
+            let saved = write(session, &target, &bytes);
             if let Ok(done) = &saved {
                 host.moved(id, done, cx);
                 host.tab_mut(id).expect("open").reopen = reopen;
@@ -338,7 +383,7 @@ pub trait Saving: Host {
         let format = match format {
             Ok(format) => format,
             Err(error) => {
-                return self.finish(id, Err(SaveError::Io(error)), None, then, window, cx);
+                return self.finish(id, Err(SaveError::Io(error)), None, false, then, window, cx);
             }
         };
         let seen = tab.session.path().map(ely_files::Fingerprint::of);
@@ -395,6 +440,7 @@ pub trait Saving: Host {
         id: u64,
         saved: Result<Saved, SaveError>,
         history: Option<String>,
+        later_edits: bool,
         then: Option<After>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -402,12 +448,14 @@ pub trait Saving: Host {
         match saved {
             Ok(done) => {
                 log::info!("office: saved {}", done.path.display());
+                let mut registered = true;
                 // A save may replace the file; the registry follows it.
                 let registry = self.tab(id).and_then(|tab| tab.registry);
                 if let Some(registry) = registry
                     && let Err(error) = self.core_mut().sessions.track(registry, &done.path)
                 {
                     log::error!("office: the saved file did not register: {error}");
+                    registered = false;
                     self.engine_failed(&error.to_string(), cx);
                 }
                 if let (Some(history), Some(tab)) = (history, self.tab_mut(id)) {
@@ -415,6 +463,13 @@ pub trait Saving: Host {
                     tab.mark = history;
                 }
                 self.reopen_if_saved(id, cx);
+                if registered {
+                    let name = file_name(&done.path);
+                    let key = if later_edits {
+                        "operation.saved_pending"
+                    } else { "operation.saved" };
+                    self.toast_unlogged(text(cx, key, &[("name", &name)]), Severity::Success, cx);
+                }
                 cx.notify();
                 if let Some(after) = then {
                     self.close_tab(id, cx);
@@ -441,6 +496,16 @@ pub trait Saving: Host {
     /// A failed save as a toast; edits stay.
     fn report(&mut self, id: u64, saved: Result<Saved, SaveError>, cx: &mut Context<Self>) {
         let name = self.tab(id).map(|tab| tab.name.clone()).unwrap_or_default();
+        let key = "office.error.save";
+        #[cfg(windows)]
+        let key = match &saved {
+            Err(SaveError::Io(error)) if Self::KIND.app == ely_platform::AppId::Doc
+                && error.get_ref().is_some_and(|cause| {
+                    cause.is::<ely_files::SaveAsTargetExists>()
+                }) =>
+                "office.error.save_target_exists",
+            _ => key,
+        };
         let error = match saved {
             Ok(_) => return,
             Err(SaveError::Refused(state)) => state.to_string(),
@@ -455,7 +520,7 @@ pub trait Saving: Host {
         }
         let text = text(
             cx,
-            "office.error.save",
+            key,
             &[("name", &name), ("error", &error)],
         );
         self.toast(text, Severity::Danger, cx);

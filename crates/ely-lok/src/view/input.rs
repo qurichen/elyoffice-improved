@@ -10,7 +10,7 @@ use gpui::{
 
 use super::{LokView, clip, handles};
 use crate::{Doc, Mouse, Rect, Worker};
-
+mod search;
 actions!(lok_view, [Copy, Cut, Paste, NextField, PreviousField]);
 
 /// The key context of every LokView.
@@ -52,11 +52,13 @@ pub(super) enum Input {
     },
     /// The kernel's color scheme; not an edit.
     Theme(&'static str),
+    ResetSearchSelection,
     /// Commands in order, from one read.
     Run {
         commands: Vec<(&'static str, Vec<String>)>,
         /// The document as read, for commands by number.
         at: Option<crate::Doc>,
+        notify: bool,
     },
     /// A handle of the selected object, moved.
     Drag {
@@ -73,7 +75,9 @@ pub(super) enum Input {
 
 /// What an input gives back.
 pub(super) enum Back {
-    Copied(String),
+    Copied(Option<String>),
+    Empty,
+    SearchSelectionReset,
     Shown(usize),
     /// Whether a function was taken.
     Completed(bool),
@@ -90,8 +94,9 @@ impl Input {
             | Input::Copy { cut: false }
             | Input::Visible(..)
             | Input::Part(_)
+            | Input::ResetSearchSelection
             | Input::Theme(_) => false,
-            Input::Run { commands, .. } => commands.iter().any(|(id, _)| *id != "edit.select_all"),
+            Input::Run { commands, .. } => commands.iter().any(|(id, _)| !matches!(*id, "edit.select_all" | "spell.online")),
             Input::Text { .. }
             | Input::Copy { cut: true }
             | Input::Paste
@@ -107,7 +112,6 @@ const SHIFT: i32 = 0x1000;
 const MOD1: i32 = 0x2000;
 const MOD2: i32 = 0x4000;
 const MOD3: i32 = 0x8000;
-
 /// vcl bits for GPUI modifiers; macOS Cmd is MOD1.
 fn vcl_modifiers(modifiers: &Modifiers) -> i32 {
     let mut bits = 0;
@@ -211,12 +215,16 @@ fn apply(worker: &mut Worker, doc: &Doc, input: Input) -> io::Result<Option<Back
             return Ok(Some(Back::Completed(taken)));
         }
         Input::Theme(scheme) => worker.run(doc, "view.theme", &[scheme]),
+        Input::ResetSearchSelection => return doc.reset_selection(worker).map(|()| Some(Back::SearchSelectionReset)),
         Input::Text { commit, text } => worker.post_text(doc, commit, &text),
         Input::Copy { cut } => {
             let copied = clip::copy_out(worker, doc, cut, |clip| clipboard::write(clip).map_err(io::Error::other));
-            return copied.map(|copied| copied.map(Back::Copied));
+            return copied.map(|copied| Some(match copied {
+                clip::CopyResult::Empty => Back::Empty,
+                clip::CopyResult::Written(mark) => Back::Copied(mark),
+            }));
         }
-        Input::Run { commands, at } => {
+        Input::Run { commands, at, .. } => {
             let values: Vec<Vec<&str>> =
                 commands.iter().map(|(_, values)| values.iter().map(String::as_str).collect()).collect();
             let commands: Vec<(&str, &[&str])> =
@@ -226,7 +234,7 @@ fn apply(worker: &mut Worker, doc: &Doc, input: Input) -> io::Result<Option<Back
                 None => worker.run_all(doc, &commands),
             }
         }
-        Input::Paste => clip::paste(worker, doc),
+        Input::Paste => return clip::paste(worker, doc).map(|pasted| if pasted { None } else { Some(Back::Empty) }),
         // The kernel's own cells: the app checked the clipboard.
         Input::PasteOnly(id) => worker.run(doc, id, &[]),
     };
@@ -237,6 +245,7 @@ impl LokView {
     /// Queues `input` in order; edits mark the view pending.
     pub(super) fn send(&mut self, input: Input) {
         self.sent += 1;
+        self.note_search_selection(&input);
         if input.edits() {
             self.last_edit = self.sent;
             self.clock.sent();
@@ -256,7 +265,7 @@ impl LokView {
 
     /// Whether a possible edit is still queued.
     pub fn edit_pending(&self) -> bool {
-        self.applied < self.last_edit
+        self.utility_pending || self.applied < self.last_edit
     }
 
     /// How many edits reached the kernel.
@@ -276,11 +285,15 @@ impl LokView {
 
     /// Whether every queued input reached the kernel.
     pub fn settled(&self) -> bool {
-        self.applied >= self.sent
+        !self.utility_pending && self.applied >= self.sent
     }
 
     /// Posts a non-text key; text waits for the IME.
     pub(super) fn key_down(&mut self, keystroke: &Keystroke) -> bool {
+        if let Some(id) = super::feedback::shortcut(keystroke) {
+            self.send(Input::Run { commands: vec![(id, vec![])], at: None, notify: true });
+            return true;
+        }
         if keystroke.key == "enter" && keystroke.modifiers == Modifiers::none() {
             self.complete_or_press(keystroke);
             return true;
@@ -358,7 +371,7 @@ impl LokView {
             event.click_count,
             &event.modifiers,
         );
-        if event.button == MouseButton::Left {
+        if matches!(event.button, MouseButton::Left | MouseButton::Right) {
             self.pointer_input.press(self.sent);
         }
     }
@@ -396,7 +409,7 @@ impl LokView {
             event.click_count,
             &event.modifiers,
         );
-        if event.button == MouseButton::Left {
+        if matches!(event.button, MouseButton::Left | MouseButton::Right) {
             self.pointer_input.release(self.sent);
         }
     }

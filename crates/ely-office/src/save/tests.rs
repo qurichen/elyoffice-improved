@@ -33,3 +33,5 @@ fn a_long_new_name_stays_verbatim() {
     assert!(long.as_os_str().encode_wide().count() > 260);
     assert!(verbatim(&long), "{}", long.display());
 }
+
+mod batch;

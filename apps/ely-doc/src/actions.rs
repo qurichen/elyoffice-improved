@@ -17,7 +17,11 @@ use crate::files::TEMPLATES;
 use crate::refs::Ask;
 
 pub enum Dialog {
+    FileMarks(Entity<crate::filemarks::FileMarks>),
+    Metadata(Entity<crate::utilities::metadata::Properties>),
+    Transcribe(Entity<crate::utilities::transcribe::Transcribe>),
     Translation(Entity<crate::translate::Translation>),
+    Traces(Entity<crate::trace::Traces>),
     Templates,
     Table {
         columns: f64,
@@ -64,7 +68,11 @@ impl Docs {
             }
         };
         let card = match self.dialog.as_ref()? {
+            Dialog::FileMarks(panel) => return Some(panel.clone().into_any_element()),
+            Dialog::Metadata(panel) => return Some(panel.clone().into_any_element()),
+            Dialog::Transcribe(panel) => return Some(panel.clone().into_any_element()),
             Dialog::Translation(panel) => return Some(panel.clone().into_any_element()),
+            Dialog::Traces(panel) => return Some(panel.clone().into_any_element()),
             Dialog::Templates => templates(this, dismiss, cx),
             Dialog::Section => {
                 return Some(crate::insert::section_dialog(this, dismiss, cx).into_any_element());

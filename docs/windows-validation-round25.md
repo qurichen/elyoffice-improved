@@ -88,7 +88,7 @@ UTF-16LE验证来自渲染鼠标事件+真实LOK往返测试，不混称原生�
 源码对、20份未重叠继承源码对、94份历史制品及原源码/程序逐份实算核对。
 Cargo依赖、worker和vendor源码不变；构建关闭增量缓存，结束后核查并移除空
 目录。完整记录为`E:/ElyOfficeBuild/qa-round25/artifacts.json`。
-[独立R1报告](reviews/round25-text-import-r1.md)已字节一致归档，
+[独立R1报告](../tasks/reviews/local-round25-text-import-r1.md)已字节一致归档，
 只对本轮可选文本工作流和所列验证判PASS，历史归因项与其它路线范围保持。
 
 本轮交付可选文本保留工作流。数值/日期逐列显式转换的原值/目标值差异预览、

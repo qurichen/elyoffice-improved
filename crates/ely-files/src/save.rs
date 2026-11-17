@@ -62,16 +62,37 @@ fn numbered_name(stem: &str, counter: u32, ext: &str) -> String {
 
 /// Writes `bytes` beside `path`, checks the write, then replaces (FILE-04).
 pub fn save_atomic(path: &Path, bytes: &[u8], revision: u64) -> io::Result<Fingerprint> {
-    let target = resolved(path)?;
-    let mut staging = prepare_staging(&target).map_err(|e| with_path(path, e))?;
+    write_staged(path, bytes, revision, SaveTargetMode::Replace)
+}
+
+fn write_staged(path: &Path, bytes: &[u8], revision: u64, mode: SaveTargetMode) -> io::Result<Fingerprint> {
+    let new_target = mode != SaveTargetMode::Replace;
+    let target = if new_target { path.to_path_buf() } else { resolved(path)? };
+    let mut staging = if new_target {
+        tempfile::NamedTempFile::new_in(parent_dir(&target))
+    } else {
+        prepare_staging(&target)
+    }
+    .map_err(|e| with_path(path, e))?;
     staging.write_all(bytes).map_err(|e| with_path(path, e))?;
     staging
         .as_file()
         .sync_all()
         .map_err(|e| with_path(path, e))?;
-    staging
-        .persist(&target)
-        .map_err(|error| with_path(path, error.error))?;
+    #[cfg(all(test, windows))]
+    tests::failure::run_after_sync();
+    let result = if new_target {
+        staging.persist_noclobber(&target)
+    } else {
+        staging.persist(&target)
+    };
+    result.map_err(|error| {
+        #[cfg(windows)]
+        if new_target && error.error.kind() == io::ErrorKind::AlreadyExists {
+            return io::Error::new(io::ErrorKind::AlreadyExists, SaveAsTargetExists);
+        }
+        with_path(path, error.error)
+    })?;
     log::info!("files: saved revision {revision} to {}", path.display());
     Fingerprint::of(&target)
 }
@@ -271,6 +292,39 @@ pub enum SaveError {
     Io(io::Error),
 }
 
+/// Publication policy for a selected destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveTargetMode {
+    Replace,
+    #[cfg(windows)]
+    CreateOnly,
+}
+
+#[cfg(windows)]
+impl From<Option<bool>> for SaveTargetMode {
+    fn from(existed: Option<bool>) -> Self {
+        match existed {
+            Some(false) => Self::CreateOnly,
+            Some(true) | None => Self::Replace,
+        }
+    }
+}
+
+/// A new Save As destination was created before publication.
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct SaveAsTargetExists;
+
+#[cfg(windows)]
+impl std::fmt::Display for SaveAsTargetExists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the selected destination already exists")
+    }
+}
+
+#[cfg(windows)]
+impl std::error::Error for SaveAsTargetExists {}
+
 /// What a completed save left behind.
 pub struct Saved {
     pub path: PathBuf,
@@ -316,7 +370,7 @@ fn save_mode(
         log::warn!("files: save to {} meets an external change", path.display());
         return Err(SaveError::Conflict);
     }
-    write_ticketed(session, path, bytes, backup, false)
+    write_ticketed(session, path, bytes, backup, false, SaveTargetMode::Replace)
 }
 
 /// Save As to a chosen path (FILE-04, FILE-05).
@@ -334,7 +388,28 @@ pub fn save_as(session: &mut Session, path: &Path, bytes: &[u8]) -> Result<Saved
     log::info!("files: save as {}", target.display());
     // A new file keeps the local version in a conflict.
     let keep_local = session.state() == SaveState::ExternalModified;
-    write_ticketed(session, &target, bytes, backup, keep_local)
+    write_ticketed(session, &target, bytes, backup, keep_local, SaveTargetMode::Replace)
+}
+
+/// Saves to a destination selected by the Windows file picker.
+#[cfg(windows)]
+pub fn save_as_selected(
+    session: &mut Session,
+    path: &Path,
+    bytes: &[u8],
+    mode: SaveTargetMode,
+) -> Result<Saved, SaveError> {
+    if mode == SaveTargetMode::Replace {
+        return save_as(session, path, bytes);
+    }
+    let name = path.file_name().ok_or_else(|| {
+        SaveError::Io(io::Error::new(io::ErrorKind::InvalidInput, "missing file name"))
+    })?;
+    let target = std::fs::canonicalize(parent_dir(path))
+        .map_err(SaveError::Io)?
+        .join(name);
+    let keep_local = session.state() == SaveState::ExternalModified;
+    write_ticketed(session, &target, bytes, false, keep_local, mode)
 }
 
 /// Keep-local in a conflict: overwrite the changed file (FILE-05).
@@ -347,7 +422,7 @@ pub fn save_overwrite(session: &mut Session, bytes: &[u8]) -> Result<Saved, Save
     };
     let target = resolved(&path).map_err(SaveError::Io)?;
     let backup = !atomic_capable(&target).map_err(SaveError::Io)?;
-    write_ticketed(session, &target, bytes, backup, true)
+    write_ticketed(session, &target, bytes, backup, true, SaveTargetMode::Replace)
 }
 
 /// Ticket, write, confirm: the shared tail of every save.
@@ -357,6 +432,7 @@ fn write_ticketed(
     bytes: &[u8],
     backup: bool,
     keep_local: bool,
+    mode: SaveTargetMode,
 ) -> Result<Saved, SaveError> {
     let ticket = if keep_local {
         session.begin_save_overwrite()
@@ -368,7 +444,7 @@ fn write_ticketed(
     let outcome = if backup {
         save_with_backup(path, bytes, revision)
     } else {
-        save_atomic(path, bytes, revision).map(|written| (written, None))
+        write_staged(path, bytes, revision, mode).map(|written| (written, None))
     };
     let (written, backup) = match outcome {
         Ok(done) => done,

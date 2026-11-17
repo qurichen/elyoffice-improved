@@ -1,6 +1,7 @@
 //! File sessions, saving and recovery (PRD §6).
 
 mod crash;
+pub mod inspection;
 mod key;
 mod policy;
 pub mod recent;
@@ -22,4 +23,7 @@ pub use save::{
     write_attachment,
     save_as, save_atomic, save_overwrite, save_with_backup, save_with_probe,
 };
+pub use save::SaveTargetMode;
+#[cfg(windows)]
+pub use save::{SaveAsTargetExists, save_as_selected};
 pub use session::{Fingerprint, Open, SaveState, SaveTicket, Session, Sessions, StaleTicket};

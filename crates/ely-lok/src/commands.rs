@@ -76,7 +76,8 @@ impl Command {
     /// Names something the document numbers, as read.
     pub fn addressed(&self, values: &[&str]) -> bool {
         // An index of -1 names nothing: a new tab stop.
-        self.args.iter().zip(values).any(|(arg, value)| matches!(arg, Arg::Int(name, ..) if NUMBERED.contains(name)) && *value != "-1")
+        self.id == "find.replace_selection"
+            || self.args.iter().zip(values).any(|(arg, value)| matches!(arg, Arg::Int(name, ..) if NUMBERED.contains(name)) && *value != "-1")
     }
 
     /// This command with `values`, checked now (LOK-02).
@@ -124,6 +125,7 @@ pub fn all() -> impl Iterator<Item = &'static Command> {
 
 /// Kernel lists Ely reads: fonts, styles, undo history.
 pub const VALUES: &[&str] = &[
+    crate::metadata::READ,
     ".uno:CharFontName",
     ".uno:StyleApply",
     ".uno:Undo",
@@ -229,6 +231,7 @@ fn invalid(message: String) -> io::Error {
 impl Command {
     /// The LOK argument JSON for `values`, checked by kind.
     pub fn args_json(&self, values: &[&str]) -> io::Result<Option<String>> {
+        if self.id == "doc.metadata" && values.len() == 2 { crate::metadata::validate(values[0], values[1])?; }
         let (lines, taking): (Vec<&Arg>, Vec<&Arg>) = self
             .args
             .iter()

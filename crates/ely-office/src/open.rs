@@ -144,7 +144,10 @@ pub trait Opening: Host {
                         None => Load::File(&written, &password),
                         Some((_, how)) => Load::Import(&written, how),
                     };
-                    Self::Engine::load(&mut worker, from)
+                    let loaded = Self::Engine::load(&mut worker, from)?;
+                    drop(worker);
+                    let macros = files::macro_risk(&Self::KIND, &written)?;
+                    Ok((loaded, macros))
                 })
                 .await;
             in_window(&this, cx, |host, window, cx| {
@@ -158,7 +161,7 @@ pub trait Opening: Host {
         &mut self,
         id: u64,
         source: Source<ImportOf<Self>>,
-        loaded: io::Result<<Self::Engine as Engine>::Loaded>,
+        loaded: io::Result<(<Self::Engine as Engine>::Loaded, bool)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -171,8 +174,8 @@ pub trait Opening: Host {
             Source::Copy(path) | Source::Import(path, ..) => (path, None, false),
             Source::Locked(path, _) => (path, None, true),
         };
-        let opened = loaded.and_then(|loaded| {
-            let risk = match files::macro_risk(&Self::KIND, &path)? {
+        let opened = loaded.and_then(|(loaded, macros)| {
+            let risk = match macros {
                 true => Some(crate::Risk::Macros),
                 false => Self::Engine::risk(&loaded),
             };
@@ -238,6 +241,7 @@ pub trait Opening: Host {
         let named = self.tab(id).expect("just opened").name.clone();
         crate::Recovering::keep_tab(self, id, &named, tried, cx);
         crate::Recovering::reopened(self, id, &path, cx);
+        self.toast_unlogged(text(cx, "operation.opened", &[("name", &named)]), ely_gpui_component::primitives::Severity::Success, cx);
         cx.notify();
     }
 

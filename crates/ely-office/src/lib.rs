@@ -38,7 +38,7 @@ pub use chrome::Chrome;
 pub use close::{After, Closing};
 pub use dialogs::{Dialog, Dialogs, cancel};
 pub use engine::{Engine, Load};
-pub use find::{FindReplace, Finder, Finding};
+pub use find::{FindReplace, Finder, Finding, OpenReplace};
 pub use lok::{Commands, Lok, start};
 pub use open::{Opening, Source};
 pub use recover::{Keeping, Recovering};

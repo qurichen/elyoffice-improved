@@ -76,7 +76,8 @@ impl LokView {
             (&self.pointer_input.down, &self.pointer_input.up) else { return Err(stale()) };
         if *down_seq != seq || *up_seq <= seq || !down.same_document(up)
             || down.rev.checked_add(1) != Some(up.rev) || current != *up
-            || (read.at != *down && read.at != *up)
+            || (read.at != *down && read.at != *up && !(read.at.same_document(down)
+                && read.at.rev.checked_add(1) == Some(down.rev)))
         {
             return Err(stale());
         }

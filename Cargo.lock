@@ -87,8 +87,6 @@ dependencies = [
 [[package]]
 name = "accesskit_windows"
 version = "0.34.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "106c2b961215864d1c2e703ee63269c25c4e80a577ffb2c1017b9c17dcdf83a1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -1970,6 +1968,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-segmentation",
  "ureq",
 ]
 
@@ -1978,12 +1977,15 @@ name = "ely-files"
 version = "0.1.8"
 dependencies = [
  "aes-gcm",
+ "base64 0.23.1",
  "dunce",
  "ely-platform",
  "getrandom 0.4.3",
  "keyring",
  "libc",
  "log",
+ "quick-xml",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2123,6 +2125,7 @@ dependencies = [
  "quick-xml",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
 ]
 

@@ -111,6 +111,9 @@ pub fn open_default(path: &Path) -> io::Result<()> {
 #[cfg(windows)]
 pub use windows::open_default;
 
+#[cfg(windows)]
+pub use windows::font_settings;
+
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};

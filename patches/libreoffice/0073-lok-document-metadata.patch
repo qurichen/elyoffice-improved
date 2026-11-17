@@ -1,0 +1,86 @@
+Ely metadata editing through LOK; original properties and custom entries remain.
+
+--- a/desktop/source/lib/init.cxx
++++ b/desktop/source/lib/init.cxx
+@@ -8,6 +8,7 @@
+  */
+ 
+ #include <sfx2/lokhelper.hxx>
++#include <unotools/datetime.hxx>
+ #include <sal/types.h>
+ #include <svx/sdr/contact/viewcontact.hxx>
+ #include <svx/svdpage.hxx>
+@@ -5475,6 +5476,62 @@
+     assert(nView == pViewShell->GetViewShellId().get() && "otherwise we couldn't have found it");
+     SfxObjectShell* pDocSh = pViewShell->GetObjectShell();
+ 
++    if (aCommand == ".uno:ElySetMetadata")
++    {
++        bool success = false;
++        try
++        {
++            if (!pDocSh || pDocSh->IsReadOnly())
++                throw uno::RuntimeException(u"Document is read-only"_ustr);
++            comphelper::SequenceAsHashMap args(comphelper::containerToSequence(aPropertyValuesVector));
++            OUString name, value;
++            if (!(args[u"Name"_ustr] >>= name) || !(args[u"Value"_ustr] >>= value)
++                || value.getLength() > 16384)
++                throw uno::RuntimeException(u"Invalid metadata arguments"_ustr);
++            auto props = pDocSh->getDocProperties();
++            if (name == "Title") props->setTitle(value);
++            else if (name == "Subject") props->setSubject(value);
++            else if (name == "Author") props->setAuthor(value);
++            else if (name == "Description") props->setDescription(value);
++            else if (name == "Keywords")
++                props->setKeywords(comphelper::string::convertCommaSeparated(value));
++            else if (name == "ModifiedBy") props->setModifiedBy(value);
++            else if (name == "CreationDate" || name == "ModificationDate")
++            {
++                util::DateTime date;
++                if (!value.isEmpty() && !utl::ISO8601parseDateTime(value, date))
++                    throw uno::RuntimeException(u"Invalid metadata date"_ustr);
++                date.IsUTC = value.endsWith("Z");
++                if (name == "CreationDate") props->setCreationDate(date);
++                else props->setModificationDate(date);
++            }
++            else if (name == "EditingDuration" || name == "EditingCycles")
++            {
++                sal_Int64 wide = value.toInt64();
++                if (value.isEmpty() || value.getLength() > 10 || wide < 0 || wide > SAL_MAX_INT32
++                    || !std::all_of(value.getStr(), value.getStr() + value.getLength(), [](sal_Unicode c) { return c >= '0' && c <= '9'; })
++                    || (name == "EditingCycles" && wide > SAL_MAX_INT16))
++                    throw uno::RuntimeException(u"Invalid metadata count"_ustr);
++                if (name == "EditingDuration") props->setEditingDuration(static_cast<sal_Int32>(wide));
++                else props->setEditingCycles(static_cast<sal_Int16>(wide));
++            }
++            else throw uno::RuntimeException(u"Unknown metadata field"_ustr);
++            pDocSh->SetModified();
++            success = true;
++        }
++        catch (const uno::Exception& error) { SetLastExceptionMsg(error.Message); }
++        catch (const std::out_of_range&) { SetLastExceptionMsg(u"Missing metadata arguments"_ustr); }
++        if (bNotifyWhenFinished)
++        {
++            tools::JsonWriter result;
++            result.put("commandName", pCommand);
++            result.put("success", success);
++            pDocument->mpCallbackFlushHandlers[nView]->queue(
++                LOK_CALLBACK_UNO_COMMAND_RESULT, result.finishAndGetAsOString());
++        }
++        return;
++    }
++
+     if (gImpl && aCommand == ".uno:ToggleOrientation")
+     {
+         ExecuteOrientationChange();
+--- a/sw/source/uibase/uno/loktxdoc.cxx
++++ b/sw/source/uibase/uno/loktxdoc.cxx
+@@ -1236,7 +1236,7 @@
+             u"Bookmarks",      u"Fields",        u"Sections",
+             u"Bookmark",       u"Field",         u"Layout",
+             u"Formula",        u"WordCount",     u"Outline",
+-            u"CharFonts" };
++            u"CharFonts", u"ExtractDocumentStructure" };
+ 
+     return std::find(vForward.begin(), vForward.end(), rCommand) != vForward.end();
+ }

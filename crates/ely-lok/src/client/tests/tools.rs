@@ -108,6 +108,84 @@ fn find_counts_steps_and_replaces() {
 }
 
 #[test]
+fn replace_all_is_bound_to_the_selected_text() {
+    if install().is_none() {
+        eprintln!("SKIP: no pinned LOK build");
+        return;
+    }
+    let body = TEXT.replace(
+        "<text:p>The cat saw a Cat and a dog. Teh cat ran wiht cats.</text:p>",
+        "<text:p>猫 cat outside</text:p><text:p>cat before 猫 cat cats Cat</text:p><text:p>猫 cat after cat</text:p><text:p>猫 cat outside</text:p>",
+    );
+    let (dir, mut worker, doc) = open(&body);
+    let replace = ["cat", "false", "3", "0", "6160", "1", "狗"];
+    let run = |worker: &mut Worker, at: &Doc, values: &[&str]| {
+        worker.run_all_at(at, &[("find.replace_selection", values)])
+    };
+    assert!(worker.run(&doc, "find.replace_selection", &replace).is_err());
+    let at = worker.now(&doc).unwrap();
+    assert!(run(&mut worker, &at, &replace).is_err(), "an empty range is rejected");
+
+    let press = |worker: &mut Worker, key| worker.post_key(&doc, 0, key).unwrap();
+    press(&mut worker, 1028 | 0x2000); // Ctrl+Home
+    press(&mut worker, 1024); // Second paragraph
+    for _ in "cat before ".chars() {
+        press(&mut worker, 1027);
+    }
+    for _ in "猫 cat cats Cat\n猫 cat".chars() {
+        press(&mut worker, 1027 | 0x1000);
+    }
+    assert_eq!(
+        doc.selection_text(&mut worker).unwrap().replace("\r\n", "\n"),
+        "猫 cat cats Cat\n猫 cat",
+    );
+    let at = worker.now(&doc).unwrap();
+    let mut unsafe_flags = replace;
+    unsafe_flags[4] = "16";
+    assert!(run(&mut worker, &at, &unsafe_flags).is_err());
+    assert!(worker.run_all_at(&at, &[("edit.select_all", &[]), ("find.replace_selection", &replace)]).is_err());
+    let mut absent = replace;
+    absent[0] = "outside";
+    assert!(crate::is_nothing(&run(&mut worker, &at, &absent).unwrap_err()));
+    assert!(crate::is_stale(&run(&mut worker, &at, &replace).unwrap_err()));
+
+    let at = worker.now(&doc).unwrap();
+    run(&mut worker, &at, &replace).expect("scoped replacement");
+    let text = saved(&dir, &mut worker, &doc, "scoped.fodt");
+    assert_eq!(text.matches("猫 cat outside").count(), 2);
+    assert!(text.contains("cat before 猫 狗 cats Cat"), "{text}");
+    assert!(text.contains("猫 狗 after cat"), "{text}");
+    worker.run(&doc, "edit.undo", &[]).expect("one undo");
+    let text = saved(&dir, &mut worker, &doc, "undone.fodt");
+    assert!(text.contains("cat before 猫 cat cats Cat") && text.contains("猫 cat after cat"));
+}
+
+#[test]
+fn selected_body_text_does_not_include_anchored_shapes() {
+    if install().is_none() {
+        eprintln!("SKIP: no pinned LOK build");
+        return;
+    }
+    let body = r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:body><office:text><text:p>selected body text<draw:rect draw:name="Box" text:anchor-type="paragraph" svg:x="5cm" svg:y="0cm" svg:width="4cm" svg:height="1cm"><text:p>shape-only-token</text:p></draw:rect></text:p><text:p>outside shape-only-token</text:p></office:text></office:body></office:document>"#;
+    let (dir, mut worker, doc) = open(body);
+    worker.post_key(&doc, 0, 1028 | 0x2000).unwrap();
+    worker.post_key(&doc, 0, 1029 | 0x1000).unwrap();
+    assert_eq!(doc.selection_text(&mut worker).unwrap(), "selected body text");
+    let at = worker.now(&doc).unwrap();
+    let error = worker.run_all_at(&at, &[(
+        "find.replace_selection",
+        &["shape-only-token", "false", "3", "0", "6144", "1", "unexpected"],
+    )]).unwrap_err();
+    assert!(crate::is_nothing(&error), "{error}");
+    let text = saved(&dir, &mut worker, &doc, "shape.fodt");
+    assert!(text.contains("draw:rect"), "fixture retained its shape");
+    assert_eq!(text.matches("shape-only-token").count(), 2);
+    assert!(!text.contains("unexpected"), "{text}");
+}
+
+#[test]
 fn spelling_suggests_and_ignores() {
     if install().is_none() {
         eprintln!("SKIP: no pinned LOK build");

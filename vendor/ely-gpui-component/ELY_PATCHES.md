@@ -24,16 +24,8 @@ The production changes are in `src/forms/text/{mod,element,geometry,actions,ime}
 and the existing Markdown hit consumers `src/documents/{blocks/span,document/point}.rs`.
 `src/forms/tests/mod.rs` registers the new `relayout.rs` regression module.
 The portable source patch is recorded under the root
-`patches/ely-gpui-component` directory. Apart from those fixes and the publication-only fixture values
-described below, tracked upstream files retain the pinned source.
-
-At the owner's request, the public source copy replaces credential-shaped
-gallery and component-unit-test samples with clearly invalid placeholders.
-Matching fixture expectations receive the same replacement. Test control flow,
-the eight-character password boundary, and six-digit code cases are preserved. The sign-in handler rejects locally and the key
-manager updates only in-memory demo state; neither connects to an account service.
-Runtime library code and Office regression assertions are unchanged. See the
-[publication notes](../../PUBLICATION.md).
+`patches/ely-gpui-component` directory. Other tracked upstream files remain
+byte-for-byte identical to the pinned source.
 
 From the Ely Office workspace root, the focused regressions can be run with:
 

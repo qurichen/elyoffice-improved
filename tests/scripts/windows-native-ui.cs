@@ -16,8 +16,11 @@ public static class ElyNativeUI {
   IntPtr result;if(SendTimeout(h,m,w,l,2,3000,out result)==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),"Owned window message timed out");return result;
  }
  [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr SendMessageTimeoutW(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr result);
+ [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode,ExactSpelling=true,SetLastError=true)]
+ static extern IntPtr ReadMessage(IntPtr h,uint m,IntPtr w,StringBuilder l,uint f,uint t,out IntPtr result);
  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out Rect r);
  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h,out Rect r);
@@ -60,6 +63,14 @@ public static class ElyNativeUI {
    if(owner==pid&&Class(h)=="#32770"&&Child(h,child,cls)!=IntPtr.Zero){found=h;return false;}return true;
   },IntPtr.Zero);return found;
  }
+ public static bool HasDialogText(IntPtr dialog,string expected) {
+  bool found=false;
+  EnumChildWindows(dialog,(h,d)=>{
+   if(Class(h)=="Static"&&ReadText(h).Contains(expected)){found=true;return false;}
+   return true;
+  },IntPtr.Zero);
+  return found;
+ }
  public static string Dump(uint pid) {
   var b=new StringBuilder();
   EnumWindows((h,d)=>{uint owner;GetWindowThreadProcessId(h,out owner);
@@ -85,8 +96,16 @@ public static class ElyNativeUI {
   if(SendMessageTimeoutW(h,0xC2,(IntPtr)1,text,2,3000,out result)==IntPtr.Zero)
    throw new Exception("Setting owned filename failed: "+Marshal.GetLastWin32Error());
  }
+ public static string ReadText(IntPtr h) {
+  var text=new StringBuilder(32768);
+  IntPtr result;
+  if(ReadMessage(h,0x000D,(IntPtr)text.Capacity,text,2,3000,out result)==IntPtr.Zero)
+   throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),"Reading owned filename failed");
+  return text.ToString();
+ }
  public static void Command(IntPtr h,int id){if(!PostMessageW(h,0x111,(IntPtr)id,IntPtr.Zero))throw new Exception("Owned command refused");}
  public static void Close(IntPtr h){if(!PostMessageW(h,0x10,IntPtr.Zero,IntPtr.Zero))throw new Exception("Owned close refused");}
+ public static void CaptionClose(IntPtr h){if(!PostMessageW(h,0x112,(IntPtr)0xF060,IntPtr.Zero))throw new Exception("Owned caption close refused");}
  public static void Key(IntPtr h,uint code) {
   uint scan=MapVirtualKeyW(code,4);
   if(scan==0)throw new Exception("Unmapped test key");
@@ -97,5 +116,15 @@ public static class ElyNativeUI {
   var previous=PhysicalContext();
   try{var p=(IntPtr)((y<<16)|x);SendMessageW(h,0x200,IntPtr.Zero,p);SendMessageW(h,0x201,(IntPtr)1,p);SendMessageW(h,0x202,IntPtr.Zero,p);}
   finally{RestoreContext(previous);}
+ }
+ public static void QueueClick(IntPtr h,int x,int y){
+  var previous=PhysicalContext();
+  try{
+   var point=(IntPtr)((y<<16)|x);
+   if(!PostMessageW(h,0x200,IntPtr.Zero,point)||
+      !PostMessageW(h,0x201,(IntPtr)1,point)||
+      !PostMessageW(h,0x202,IntPtr.Zero,point))
+    throw new Exception("Posting owned click failed");
+  }finally{RestoreContext(previous);}
  }
 }

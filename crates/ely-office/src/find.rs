@@ -3,19 +3,22 @@
 use std::collections::VecDeque;
 
 use ely_gpui_component::{
+    buttons::{Button, ButtonVariant, ToggleButton, ToggleItem},
     editor::{FindOptions, FindWidget},
     forms::{InputEvent, TextInput},
     primitives::{Severity, raise},
+    theme::ControlSize,
 };
 use ely_lok::{LokView, Rect};
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, Styled as _, Subscription, Window, actions, div,
 };
+use gpui::prelude::FluentBuilder as _;
 
 use crate::{Commands as _, Host, Tabs as _, text};
 
-actions!(office, [FindReplace]);
+actions!(office, [FindReplace, OpenReplace]);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Asked {
@@ -30,6 +33,7 @@ pub struct Finder {
     pub query: Entity<TextInput>,
     pub replace: Option<Entity<TextInput>>,
     pub options: FindOptions,
+    selection_only: bool,
     /// Every match from the last count, in order.
     pub all: Vec<Rect>,
     pub current: Option<usize>,
@@ -52,6 +56,17 @@ pub struct Finder {
 }
 
 pub trait Finding: Host<Engine = crate::Lok> {
+    fn on_replace_open(&mut self, _: &OpenReplace, window: &mut Window, cx: &mut Context<Self>) {
+        self.on_find(&FindReplace, window, cx);
+        let active = self.core().active;
+        if let Some(finder) = self.core_mut().finder.as_mut().filter(|finder| Some(finder.tab) == active)
+            && finder.replace.is_none()
+        {
+            finder.replace = Some(replacement_field(window, cx));
+            cx.notify();
+        }
+    }
+
     fn on_find(&mut self, _: &FindReplace, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.active_tab() else {
             let text = text(cx, "command.blocked.no_document", &[]);
@@ -63,7 +78,8 @@ pub trait Finding: Host<Engine = crate::Lok> {
         }
         let (id, seen) = (tab.id, tab.view.read(cx).search().0);
         let edited = tab.view.read(cx).edited();
-        let query = cx.new(|cx| TextInput::new(window, cx));
+        let hint = text(cx, "office.find.query", &[]);
+        let query = cx.new(|cx| TextInput::new(window, cx).placeholder(hint));
         let subscription = cx.subscribe(&query, |host, _, event, cx| match event {
             InputEvent::Changed => host.count_matches(cx),
             InputEvent::Submit => host.step(true, cx),
@@ -75,6 +91,7 @@ pub trait Finding: Host<Engine = crate::Lok> {
             query,
             replace: None,
             options: FindOptions::default(),
+            selection_only: false,
             all: Vec::new(),
             current: None,
             seen,
@@ -150,11 +167,19 @@ pub trait Finding: Host<Engine = crate::Lok> {
         asked: Option<Asked>,
         cx: &mut Context<Self>,
     ) {
+        let quiet = asked == Some(Asked::All);
         if let Some((finder, asked)) = self.core_mut().finder.as_mut().zip(asked) {
             finder.pending.push_back((asked, true));
         }
         let values: Vec<&str> = values.iter().map(String::as_str).collect();
-        self.run_active(id, &values, cx);
+        if quiet {
+            if let Some(tab) = self.active_tab()
+                && let Err(error) = tab.view.update(cx, |view, _| view.run_quiet(id, &values)) {
+                self.find_failed(&error, cx);
+            }
+        } else {
+            self.run_active(id, &values, cx);
+        }
     }
 
     fn find_failed(&self, error: &std::io::Error, cx: &mut Context<Self>) {
@@ -170,6 +195,9 @@ pub trait Finding: Host<Engine = crate::Lok> {
                 .iter_mut()
                 .for_each(|(_, live)| *live = false);
             finder.queued.clear();
+            if finder.selection_only {
+                return cx.notify();
+            }
         }
         let Some(values) = self.search_values(cx, "1", false) else {
             if let Some(finder) = self.core_mut().finder.as_mut() {
@@ -185,6 +213,9 @@ pub trait Finding: Host<Engine = crate::Lok> {
         let Some(finder) = self.here() else {
             return;
         };
+        if finder.selection_only {
+            return;
+        }
         if finder.stale {
             return self.count_matches(cx);
         }
@@ -212,6 +243,9 @@ pub trait Finding: Host<Engine = crate::Lok> {
         let Some(field) = &finder.replace else {
             return;
         };
+        if finder.selection_only {
+            return self.replace_selection(cx);
+        }
         if finder.stale {
             return self.count_matches(cx);
         }
@@ -226,6 +260,33 @@ pub trait Finding: Host<Engine = crate::Lok> {
         // A replace reports only when nothing is left.
         self.run_search("find.replace", values, None, cx);
         self.count_matches(cx);
+    }
+
+    fn set_selection_scope(&mut self, selection_only: bool, cx: &mut Context<Self>) {
+        if selection_only && let Some(tab) = self.active_tab() {
+            tab.view.update(cx, |view, _| view.prepare_selection_scope());
+        }
+        if let Some(finder) = self.core_mut().finder.as_mut() {
+            finder.selection_only = selection_only;
+        }
+        self.count_matches(cx);
+    }
+
+    fn replace_selection(&mut self, cx: &mut Context<Self>) {
+        let Some((finder, tab)) = self.here().zip(self.active_tab()) else {
+            return;
+        };
+        let Some(field) = &finder.replace else { return };
+        let Some(mut values) = self.search_values(cx, "3", false) else { return };
+        let view = tab.view.read(cx);
+        if !finder.selection_only || !view.can_replace_selection() {
+            return self.toast(text(cx, "office.find.select_text", &[]), Severity::Warning, cx);
+        }
+        let (id, at) = (tab.id, view.read_at());
+        values[4] = if finder.options.word { "6160" } else { "6144" }.into();
+        values.push(field.read(cx).text().to_string());
+        let values: Vec<&str> = values.iter().map(String::as_str).collect();
+        self.run_on(id, &at, "find.replace_selection", &values, cx);
     }
 
     /// Takes a search outcome or an edit.
@@ -350,7 +411,10 @@ pub trait Finding: Host<Engine = crate::Lok> {
             move |show, window, cx| {
                 this.update(cx, |host, cx| {
                     if let Some(finder) = host.core_mut().finder.as_mut() {
-                        finder.replace = show.then(|| cx.new(|cx| TextInput::new(window, cx)));
+                        finder.replace = show.then(|| replacement_field(window, cx));
+                    }
+                    if !show && host.here().is_some_and(|finder| finder.selection_only) {
+                        host.set_selection_scope(false, cx);
                     }
                     cx.notify();
                 })
@@ -360,7 +424,30 @@ pub trait Finding: Host<Engine = crate::Lok> {
         if let Some(field) = &finder.replace {
             widget = widget.replace(field);
         }
-        if finder.stale {
+        if Self::KIND.app == ely_platform::AppId::Doc && finder.replace.is_some() {
+            let scoped = finder.selection_only;
+            let toggle = cx.entity();
+            let action = cx.entity();
+            let enabled = !finder.query.read(cx).text().is_empty();
+            let footer = div().flex().items_center().justify_between().gap_1()
+                .child(ToggleButton::new(
+                    "office-find-selection-scope",
+                    ToggleItem::new("selection").label(text(cx, "office.find.selection", &[])),
+                    scoped,
+                ).size(ControlSize::Sm).on_toggle(move |on, _, cx| {
+                    toggle.update(cx, |host, cx| host.set_selection_scope(on, cx));
+                }))
+                .when(scoped, |footer| footer.child(Button::new(
+                    "office-find-replace-selection",
+                    text(cx, "office.find.replace_selection", &[]),
+                ).variant(ButtonVariant::Primary).size(ControlSize::Sm).disabled(!enabled)
+                    .on_click(move |_, _, cx| action.update(cx, |host, cx| host.replace_selection(cx)))));
+            widget = widget.footer(footer);
+            if scoped {
+                widget = widget.scope_message(text(cx, "office.find.select_text", &[]));
+            }
+        }
+        if finder.stale && !finder.selection_only {
             widget = widget.error(text(cx, "office.find.stale", &[]));
         }
         let place = div()
@@ -374,6 +461,11 @@ pub trait Finding: Host<Engine = crate::Lok> {
 }
 
 impl<H: Host<Engine = crate::Lok>> Finding for H {}
+
+fn replacement_field(window: &mut Window, cx: &mut gpui::App) -> Entity<TextInput> {
+    let hint = text(cx, "office.find.replacement", &[]);
+    cx.new(|cx| TextInput::new(window, cx).placeholder(hint))
+}
 
 /// Whether a live count is still on its way.
 fn counting(finder: &Finder) -> bool {

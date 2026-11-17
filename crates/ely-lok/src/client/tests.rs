@@ -23,6 +23,7 @@ mod latency;
 mod long_profile;
 mod layout;
 mod media;
+mod metadata;
 mod menus;
 mod motion;
 mod output;

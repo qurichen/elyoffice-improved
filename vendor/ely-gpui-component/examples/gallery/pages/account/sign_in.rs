@@ -132,7 +132,7 @@ pub fn by_email(window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
 }
 
 /// The code the demo takes.
-const CODE: &str = "999999";
+const CODE: &str = "246810";
 
 /// The second-factor demo: codes that failed, and whether one passed.
 #[derive(Default)]

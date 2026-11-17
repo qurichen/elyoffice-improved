@@ -125,7 +125,7 @@ Table原生保存重开 `accepted-native/native-offices-a060fa7b`、Show原生
 不与230相加。完整目录、过滤器、测试名、程序散列见 `artifacts.json`。
 
 最终独立R1复核通过，报告逐字归档为
-[`local-round19-close-r1.md`](reviews/round19-close-r1.md)。
+[`local-round19-close-r1.md`](../tasks/reviews/local-round19-close-r1.md)。
 任务已按实际结果完成；未复用诊断版充当正式修复版，也未把较早失败的
 对话框运行改写成通过。
 

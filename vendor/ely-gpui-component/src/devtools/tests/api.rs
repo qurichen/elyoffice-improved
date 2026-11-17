@@ -19,13 +19,13 @@ fn builder(bench: &Bench, _: &mut Window, _: &mut App, owner: Entity<Bench>) -> 
     request.params = vec![("q".into(), "red shoes".into())];
     request.auth = Auth::Basic {
         user: "ada".into(),
-        password: "DEMO_ONLY_PASSWORD".into(),
+        password: "INVALID_EXAMPLE_PASSWORD_DO_NOT_USE".into(),
     };
     let mut sending = false;
     match bench.choice {
         1 => {
             request = ApiRequest::new("b", Method::Post, "https://b.example.com/orders");
-            request.auth = Auth::Bearer("DEMO_ONLY_BEARER_TOKEN".into());
+            request.auth = Auth::Bearer("INVALID_EXAMPLE_BEARER_DO_NOT_USE".into());
         }
         2 => request = ApiRequest::new("c", Method::Get, ""),
         3 => sending = true,
@@ -62,7 +62,7 @@ fn send_hands_on_the_request_with_its_pairs(cx: &mut TestAppContext) {
     tap("space", cx);
     assert_eq!(
         said(&host, cx),
-        [r#"GET https://{{host}}/items?q=red%20shoes Basic { user: "ada", password: "DEMO_ONLY_PASSWORD" }"#]
+        [r#"GET https://{{host}}/items?q=red%20shoes Basic { user: "ada", password: "INVALID_EXAMPLE_PASSWORD_DO_NOT_USE" }"#]
     );
 }
 
@@ -75,7 +75,7 @@ fn a_new_request_refills_the_builder_with_its_sign_in(cx: &mut TestAppContext) {
     tap("space", cx);
     assert_eq!(
         said(&host, cx),
-        [r#"POST https://b.example.com/orders Bearer("DEMO_ONLY_BEARER_TOKEN")"#]
+        [r#"POST https://b.example.com/orders Bearer("INVALID_EXAMPLE_BEARER_DO_NOT_USE")"#]
     );
 }
 
@@ -237,8 +237,8 @@ fn environments(bench: &Bench, _: &mut Window, _: &mut App, _: Entity<Bench>) ->
     EnvironmentSelector::new(
         "environments",
         [
-            env("staging", "DEMO_ONLY_STAGING_TOKEN"),
-            env("production", "DEMO_ONLY_PRODUCTION_TOKEN"),
+            env("staging", "INVALID_EXAMPLE_TEST_DO_NOT_USE"),
+            env("production", "INVALID_EXAMPLE_LIVE_DO_NOT_USE"),
         ],
         selected,
         |_, _, _| {},

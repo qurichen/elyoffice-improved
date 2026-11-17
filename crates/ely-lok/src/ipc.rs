@@ -91,13 +91,14 @@ pub mod tag {
     /// Turns parts; an arrow with something picked goes in.
     pub const TURN: u8 = 36;
     pub const EXPECT_AT: u8 = 37;
+    pub const RESET_SELECTION: u8 = 38;
     pub const OK: u8 = 100;
     pub const ERR: u8 = 101;
 }
 
 /// How a refusal for a changed document begins.
 pub const STALE: &str = "stale: ";
-/// How a refusal for an empty undo or redo begins.
+/// How a refusal for a command with nothing to do begins.
 pub const NOTHING: &str = "nothing: ";
 
 #[cfg(test)]

@@ -18,6 +18,15 @@ fn file_arg(path: &Path) -> io::Result<Vec<u16>> {
 
 pub fn open_default(path: &Path) -> io::Result<()> {
     let file = file_arg(path)?;
+    launch(&file)
+}
+
+/// Opens Windows' font installation and management page.
+pub fn font_settings() -> io::Result<()> {
+    launch(&"ms-settings:fonts".encode_utf16().chain([0]).collect::<Vec<_>>())
+}
+
+fn launch(file: &[u16]) -> io::Result<()> {
     let initialized = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
     if initialized < 0 && initialized != RPC_E_CHANGED_MODE {
         return Err(io::Error::other(format!("the system launcher could not initialize COM: {initialized:#x}")));

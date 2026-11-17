@@ -116,3 +116,33 @@ fn link_follows_the_kernel_flag() {
     assert!(Pick::Link.on(&menu(true)));
     assert!(!Pick::Link.on(&menu(false)), "protected text gets no link");
 }
+
+#[test]
+fn selected_text_menu_opens_translation_and_transcription_without_editing() {
+    let dir=tempfile::tempdir().unwrap();let mut cx=TestAppContext::single();
+    let _quit=ely_ui::testing::quit_on_drop(&cx);
+    let docs=docs(&mut cx,dir.path()).unwrap();
+    cx.update(ely_gpui_component::init_for_tests);
+    blank(&mut cx,&docs);type_into(&mut cx,&docs,"Hello world");
+    let view=cx.update(|app|docs.read(app).active_tab().unwrap().view.clone());
+    let window=cx.add_window(|_,_|Host(docs.clone(),view.clone()));
+    let mut shown=VisualTestContext::from_window(window.into(),&cx);
+    frames(&mut shown);
+    for key in ["selection.translate","selection.transcribe"] {
+        docs.update(&mut cx,|d,cx| {d.dialog=None;cx.notify();d.run_active("edit.select_all",&[],cx);});
+        settled(&cx,&docs);frames(&mut shown);
+        let at=shown.update(|_,app| {let v=view.read(app);let (x,y,w,h)=v.selection()[0];v.origin()+v.place((x+w/2,y+h/2))});
+        right_click(&mut shown,&docs,at,Target::Text);
+        let label=cx.update(|app|Docs::text(app,key,&[]));
+        let selector=Box::leak(format!("menu-row-{label}").into_boxed_str());
+        let row=shown.debug_bounds(selector).expect("selection menu item");
+        shown.simulate_click(row.center(),Modifiers::none());
+        crate::tests::settle(&cx,|app|docs.read(app).dialog.is_some());
+        cx.update(|app| {
+            let d=docs.read(app);
+            assert!(matches!(d.dialog,Some(crate::actions::Dialog::Translation(_)))== (key=="selection.translate"));
+            let mut w=d.core.worker.lock().unwrap();
+            assert_eq!(d.active_tab().unwrap().doc.selection_text(&mut w).unwrap(),"Hello world");
+        });
+    }
+}

@@ -112,6 +112,21 @@ impl Engine for Lok {
         reported: impl Fn(&mut H, &Entity<LokView>, bool, &mut Context<H>) + 'static,
         failed: impl Fn(&mut H, &str, &mut Context<H>) + 'static,
     ) {
+        cx.subscribe(view, |host, view, done: &ely_lok::OperationFinished, cx| {
+            let Some(tab) = host.core().tabs.iter().find(|tab| tab.view.entity_id() == view.entity_id()) else {
+                return;
+            };
+            let name = tab.name.clone();
+            let (key, severity) = match done.0 {
+                ely_lok::Operation::Applied => ("operation.done", ely_gpui_component::primitives::Severity::Success),
+                ely_lok::Operation::Processed => ("operation.processed", ely_gpui_component::primitives::Severity::Info),
+                ely_lok::Operation::Copied => ("operation.copied", ely_gpui_component::primitives::Severity::Success),
+                ely_lok::Operation::Cut => ("operation.cut", ely_gpui_component::primitives::Severity::Success),
+                ely_lok::Operation::Pasted => ("operation.pasted", ely_gpui_component::primitives::Severity::Success),
+                ely_lok::Operation::Nothing => ("operation.nothing", ely_gpui_component::primitives::Severity::Info),
+            };
+            host.toast_unlogged(text(cx, key, &[("name", &name)]), severity, cx);
+        }).detach();
         cx.subscribe(view, move |host, _, error: &LokError, cx| match error.0.starts_with(ely_lok::STALE) {
             true => failed(host, &text(cx, "office.error.changed", &[]), cx),
             false => failed(host, &error.0, cx),

@@ -20,6 +20,10 @@ impl Docs {
     pub(crate) fn status(&self, cx: &mut Context<Self>) -> StatusBar {
         let state = self.save_state(cx);
         let status = StatusBar::new().left(StatusBarItem::new("doc-state").label(state));
+        let status = status.when_some(self.spelling_status(cx), |status, item| status.right(item));
+        let status = if self.trace_mode {
+            status.right(StatusBarItem::new("doc-trace").label(Self::text(cx, "trace.status", &[])))
+        } else { status };
         let zoom = self.zoom_control(cx);
         let Some(counts) = self.active_tab().and_then(|tab| tab.extra.counts) else {
             return status.when_some(zoom, |status, zoom| status.right(zoom));
@@ -54,7 +58,15 @@ impl Docs {
             let fonts = tab.view.read(cx).missing_fonts().join(", ");
             let fonts = (!fonts.is_empty()).then(|| {
                 let warning = Self::text(cx, "doc.fonts.missing", &[("fonts", &fonts)]);
-                Banner::new("doc-fonts", Severity::Warning, warning)
+                let banner = Banner::new("doc-fonts", Severity::Warning, warning);
+                #[cfg(windows)]
+                let banner = {
+                    let owner = cx.entity();
+                    banner.action(Self::text(cx, "fonts.manage", &[]), move |window, cx| {
+                        owner.update(cx, |docs, cx| docs.on_fonts(&crate::fonts::ManageFonts, window, cx));
+                    })
+                };
+                banner
             });
             if risk.is_none() && fonts.is_none() {
                 return view;

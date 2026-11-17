@@ -474,6 +474,7 @@ mod more;
 mod overlap;
 mod lifecycle;
 mod trial;
+pub(crate) mod feedback;
 
 impl Docs {
     /// Chooses the active tab as template, then types a field.

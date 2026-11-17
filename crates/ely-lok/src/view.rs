@@ -19,6 +19,8 @@ mod clip;
 mod clock;
 mod commands;
 mod edge;
+mod feedback;
+pub use feedback::{Operation, OperationFinished};
 mod formula;
 mod handles;
 mod ime;
@@ -113,6 +115,8 @@ pub struct LokView {
     edited: u64,
     moves: u64,
     last_edit: u64,
+    utility_pending: bool,
+    search_input: u64,
     clock: clock::EditClock,
     /// A tile reached the screen; logged once (PERF-03).
     drawn: bool,
@@ -169,6 +173,7 @@ pub fn layout(worker: &mut Worker, doc: &Doc) -> io::Result<Layout> {
 impl EventEmitter<LokError> for LokView {}
 
 impl EventEmitter<Reported> for LokView {}
+impl EventEmitter<OperationFinished> for LokView {}
 
 impl LokView {
     /// A view of `doc` at `layout`; starts the event watch.
@@ -216,6 +221,8 @@ impl LokView {
             edited: 0,
             moves: 0,
             last_edit: 0,
+            utility_pending: false,
+            search_input: 0,
             clock: clock::EditClock::default(),
             drawn: false,
             on_screen: Vec::new(),

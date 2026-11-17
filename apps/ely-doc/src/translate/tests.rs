@@ -5,6 +5,11 @@ use ely_platform::settings::Store;
 use serde_json::{Value, json};
 
 mod window;
+mod traces;
+mod sync;
+mod writing;
+mod writing_window;
+mod network_bounds;
 
 fn connection(endpoint: String) -> Connection {
     Connection { enabled: true, endpoint, model: "fixture-model".into(), use_key: false }

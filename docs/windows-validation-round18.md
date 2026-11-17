@@ -123,9 +123,9 @@ SHA-256为 `4619D7762ACDDED3030BD53A6D57186CFF24A6C4E5ACD7E6BED7FC70E9398500`。
 
 独立最终R3 PASS，无本轮范围内待修缺陷，任务已勾选。三份原始报告按字节
 归档，R1/R2失败未改写为通过：
-[R1](reviews/round18-data-r1.md)、
-[R2](reviews/round18-data-r2.md)、
-[R3](reviews/round18-data-r3.md)。
+[R1](../tasks/reviews/local-round18-data-r1.md)、
+[R2](../tasks/reviews/local-round18-data-r2.md)、
+[R3](../tasks/reviews/local-round18-data-r3.md)。
 最终清单 `artifacts.json` 的 `reviewed=true` 核对报告副本、源码、制品、
 原文件、补丁与index保护。本轮在此收尾，不自动开始下一轮。
 

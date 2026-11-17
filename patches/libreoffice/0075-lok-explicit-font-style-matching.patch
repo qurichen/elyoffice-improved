@@ -1,0 +1,27 @@
+LOK: do not report an exactly matched font style as missing.
+
+Keep genuine family or style substitutions visible.
+
+--- a/desktop/source/lib/init.cxx
++++ b/desktop/source/lib/init.cxx
+@@ -3043,6 +3043,20 @@
+                                 // vcl::Font::GetItalic() returns and boldness by what
+                                 // vcl::Font::GetWeight() returns.)
+ 
++                                // Explicit styles must match, not just their families.
++                                const sal_Int32 nStyle = x.mOriginalFont.indexOf('/');
++                                if (nStyle >= 0)
++                                    for (const auto& used : x.mUsedFonts)
++                                    {
++                                        const sal_Int32 nUsedStyle = used.indexOf('/');
++                                        if (nUsedStyle >= 0
++                                            && GetEnglishSearchFontName(x.mOriginalFont.copy(0, nStyle))
++                                                == GetEnglishSearchFontName(used.copy(0, nUsedStyle))
++                                            && x.mOriginalFont.copy(nStyle + 1).equalsIgnoreAsciiCase(
++                                                used.copy(nUsedStyle + 1)))
++                                            return true;
++                                    }
++
+                                 // A ';' list is present if any member is used.
+                                 if (x.mOriginalFont.indexOf('/') == -1)
+                                 {

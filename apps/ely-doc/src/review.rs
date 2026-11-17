@@ -40,6 +40,9 @@ pub fn menu(cx: &App) -> Menu {
         MenuItem::action(label("doc.review.reject_all"), RejectAll),
         MenuItem::separator(),
         MenuItem::action(label("doc.compare.open"), crate::compare::CompareWith),
+        MenuItem::separator(),
+        MenuItem::action(label("spelling.enable"), crate::utilities::spelling::EnableSpelling),
+        MenuItem::action(label("spelling.disable"), crate::utilities::spelling::DisableSpelling),
     ])
 }
 

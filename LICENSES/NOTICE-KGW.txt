@@ -1,0 +1,11 @@
+ElyOffice adapted KGW simple_1 detector
+Copyright 2023 Authors of "A Watermark for Large Language Models"
+Reference: https://github.com/jwkirchenbauer/lm-watermarking
+Commit: 82922516930c02f8aa322765defdb5863d07a00e
+Source: watermark_processor.py, Apache License 2.0
+
+Modified for ElyOffice on 2026-11-16: local-only GPT-2 tokenizer validation,
+explicit seed requirement, unique-bigram statistic, bounded samples and
+unable-to-judge outcomes. The normal CDF tail uses equivalent math.erfc.
+No model service, text normalization or general AI authorship inference.
+See KGW-Apache-2.0.txt for the complete license.

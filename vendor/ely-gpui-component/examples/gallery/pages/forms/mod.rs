@@ -44,7 +44,7 @@ const SCRIPT: &[Step] = &[
     Step::Shot("textarea"),
     Step::Click("password"),
     Step::Key("secondary-a"),
-    Step::Type("DEMO_ONLY_INPUT"),
+    Step::Type("hunter2"),
     Step::Wait(200),
     Step::Shot("password"),
     Step::Click("search"),

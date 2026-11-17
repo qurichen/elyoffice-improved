@@ -149,7 +149,7 @@ panic控制仍逐名计入145，不能删掉它们或缩减期望数量。实际
 
 ## 收尾
 
-[正式独立R1](reviews/round22-input-r1.md)已通过，报告从本地审查
+[正式独立R1](../tasks/reviews/local-round22-input-r1.md)已通过，报告从本地审查
 结果逐字节归档，SHA-256为
 `5D4351EFF0340580EF4ED3792F8AEAB8B210C979D8A7A49E8406FD0B5C69E4B9`。
 三项本轮任务在实际PASS后勾选。最终`artifacts.json`将623个不同测试名、

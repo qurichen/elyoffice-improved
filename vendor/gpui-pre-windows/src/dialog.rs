@@ -203,7 +203,7 @@ unsafe extern "system" fn cancel_dialog(_: HWND, _: u32, _: usize, _: u32) {
     }
 }
 
-fn cancellation_requested() -> bool {
+pub(crate) fn cancellation_requested() -> bool {
     CANCELLATION.with(|slot| {
         slot.borrow()
             .as_ref()

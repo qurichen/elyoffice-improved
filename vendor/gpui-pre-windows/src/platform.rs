@@ -51,6 +51,7 @@ impl TrackedWindow {
 }
 
 pub struct WindowsPlatform {
+    _return_key_hook: crate::return_dispatch::ReturnHook,
     inner: Rc<WindowsPlatformInner>,
     raw_window_handles: Arc<RwLock<SmallVec<[TrackedWindow; 4]>>>,
     /// The windowing mode to start in, applied when `run` starts. Windowed when unset.
@@ -177,25 +178,31 @@ impl Drop for PowerRequest {
 }
 
 impl WindowsPlatform {
-    fn save_path(
+    fn save_path<T: Send + 'static>(
         &self,
         directory: &Path,
         name: Option<&str>,
         extension: Option<&str>,
-    ) -> Receiver<Result<Option<PathBuf>>> {
+        separate_overwrite: Option<(&str, &str)>,
+        convert: impl FnOnce(WindowsSaveSelection) -> T + Send + 'static,
+    ) -> Receiver<Result<Option<T>>> {
         let directory = directory.to_owned();
         let name = name.map(str::to_owned);
         let extension = extension.map(str::to_owned);
+        let separate_overwrite = separate_overwrite
+            .map(|(question, missing)| (question.to_owned(), missing.to_owned()));
         let owner = self
             .find_current_active_window()
             .and_then(|hwnd| self.window_from_hwnd(hwnd))
             .map(|window| window.dialog_owner.clone());
         crate::dialog::show_dialog(owner, &self.foreground_executor, move |window| {
-            file_save_dialog(directory, name, extension, Some(window))
+            Ok(file_save_dialog(directory, name, extension, Some(window), separate_overwrite)?
+                .map(convert))
         })
     }
 
     pub fn new(headless: bool) -> Result<Self> {
+        let return_key_hook = crate::return_dispatch::ReturnHook::install()?;
         unsafe {
             OleInitialize(None).context("unable to initialize Windows OLE")?;
         }
@@ -280,6 +287,7 @@ impl WindowsPlatform {
         };
 
         Ok(Self {
+            _return_key_hook: return_key_hook,
             inner,
             handle,
             raw_window_handles,
@@ -526,6 +534,7 @@ fn translate_accelerator(msg: &MSG) -> Option<()> {
             Some(msg.lParam),
         )
     };
+    crate::return_key::trace(msg.hwnd, msg.wParam, crate::return_key::Stage::LoopResult(result.0));
     (result.0 == 0).then_some(())
 }
 
@@ -825,7 +834,7 @@ impl Platform for WindowsPlatform {
         directory: &Path,
         suggested_name: Option<&str>,
     ) -> Receiver<Result<Option<PathBuf>>> {
-        self.save_path(directory, suggested_name, None)
+        self.save_path(directory, suggested_name, None, None, |selected| selected.path)
     }
 
     fn prompt_for_new_file(
@@ -833,8 +842,11 @@ impl Platform for WindowsPlatform {
         directory: &Path,
         suggested_name: Option<&str>,
         extension: &str,
-    ) -> Receiver<Result<Option<PathBuf>>> {
-        self.save_path(directory, suggested_name, Some(extension))
+        separate_overwrite: Option<(&str, &str)>,
+    ) -> Receiver<Result<Option<WindowsSaveSelection>>> {
+        self.save_path(
+            directory, suggested_name, Some(extension), separate_overwrite, |selected| selected,
+        )
     }
 
     fn can_select_mixed_files_and_dirs(&self) -> bool {
@@ -1561,7 +1573,32 @@ fn file_save_dialog(
     suggested_name: Option<String>,
     extension: Option<String>,
     window: Option<HWND>,
-) -> Result<Option<PathBuf>> {
+    separate_overwrite: Option<(String, String)>,
+) -> Result<Option<WindowsSaveSelection>> {
+    let mut previous: Option<PathBuf> = None;
+    while previous.is_none() || !crate::dialog::cancellation_requested() {
+        let folder = previous.as_deref().and_then(Path::parent).filter(|folder| folder.is_dir());
+        let name = previous.as_deref().and_then(Path::file_name).and_then(|name| name.to_str());
+        let name = name.or(suggested_name.as_deref());
+        let (path, retry) = save_dialog_once(
+            folder.unwrap_or(&directory), name, extension.as_deref(), window,
+            separate_overwrite.as_ref(),
+        )?;
+        if !retry {
+            return Ok(path);
+        }
+        previous = path.map(|selected| selected.path);
+    }
+    Ok(None)
+}
+
+fn save_dialog_once(
+    directory: &Path,
+    suggested_name: Option<&str>,
+    extension: Option<&str>,
+    window: Option<HWND>,
+    separate_overwrite: Option<&(String, String)>,
+) -> Result<(Option<WindowsSaveSelection>, bool)> {
     let dialog: IFileSaveDialog = unsafe { CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)? };
     if !directory.to_string_lossy().is_empty()
         && let Some(full_path) = directory
@@ -1581,16 +1618,19 @@ fn file_save_dialog(
         };
     }
 
-    crate::save_dialog::configure(&dialog, suggested_name.as_deref(), extension.as_deref())?;
+    crate::save_dialog::configure(&dialog, suggested_name, extension)?;
 
     unsafe {
+        if separate_overwrite.is_some() {
+            dialog.SetOptions(dialog.GetOptions()? & !FOS_OVERWRITEPROMPT)?;
+        }
         dialog.SetFileTypes(&[Common::COMDLG_FILTERSPEC {
             pszName: windows::core::w!("All files"),
             pszSpec: windows::core::w!("*.*"),
         }])?;
         if let Err(error) = dialog.Show(window) {
             if error.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
-                return Ok(None);
+                return Ok((None, false));
             }
             return Err(error.into());
         }
@@ -1602,7 +1642,44 @@ fn file_save_dialog(
         CoTaskMemFree(Some(pwstr.0 as _));
         string
     };
-    Ok(Some(PathBuf::from(file_path_string)))
+    let path = PathBuf::from(file_path_string);
+    drop(shell_item);
+    drop(dialog);
+    let mut existed = None;
+    if let Some((question, missing)) = separate_overwrite {
+        match crate::save_dialog::target_exists(&path) {
+            Ok(true) => {
+                existed = Some(true);
+                let message = HSTRING::from(format!("{question}\n\n{}", path.display()));
+                // The picker has closed, and the owner stays alive for the modal operation.
+                let show = |message: &HSTRING, style| unsafe {
+                    MessageBoxW(
+                        window,
+                        message,
+                        w!("ElyDoc"),
+                        style,
+                    )
+                };
+                match show(&message, MB_YESNOCANCEL | MB_DEFBUTTON2 | MB_ICONWARNING) {
+                    IDYES => {}
+                    IDNO => {
+                        if !crate::dialog::cancellation_requested()
+                            && !path.parent().is_some_and(Path::is_dir)
+                            && show(&HSTRING::from(missing.as_str()), MB_OK | MB_ICONWARNING).0 == 0
+                        {
+                            return Err(windows::core::Error::from_thread().into());
+                        }
+                        return Ok((Some(WindowsSaveSelection { path, existed }), true));
+                    }
+                    IDCANCEL => return Ok((None, false)),
+                    _ => return Err(windows::core::Error::from_thread().into()),
+                }
+            }
+            Ok(false) => existed = Some(false),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok((Some(WindowsSaveSelection { path, existed }), false))
 }
 
 fn load_icon() -> Result<HICON> {

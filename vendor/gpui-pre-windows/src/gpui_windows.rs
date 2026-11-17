@@ -13,6 +13,8 @@ mod display;
 mod events;
 mod keyboard;
 mod platform;
+mod return_dispatch;
+mod return_key;
 mod save_dialog;
 mod system_notifications;
 mod system_settings;

@@ -9,6 +9,11 @@ use ely_platform::clipboard::{self, Clip};
 
 use crate::{Doc, Worker};
 
+pub(super) enum CopyResult {
+    Empty,
+    Written(Option<String>),
+}
+
 /// The clipboard payload for copied LOK flavors.
 pub(super) fn clip_of(flavors: Vec<(String, Vec<u8>)>) -> Option<Clip> {
     let take = |mime: &str| {
@@ -47,9 +52,9 @@ pub(super) fn copy_out(
     doc: &Doc,
     cut: bool,
     write: impl FnOnce(&Clip) -> io::Result<()>,
-) -> io::Result<Option<String>> {
+) -> io::Result<CopyResult> {
     let Some(mut clip) = clip_of(worker.copy(doc)?) else {
-        return Ok(None);
+        return Ok(CopyResult::Empty);
     };
     let mark = if let Clip::Html { html, .. } = &mut clip {
         static COPIES: AtomicU64 = AtomicU64::new(0);
@@ -67,7 +72,7 @@ pub(super) fn copy_out(
     if cut {
         worker.cut(doc)?;
     }
-    Ok(mark)
+    Ok(CopyResult::Written(mark))
 }
 
 /// Ely's copies end their HTML with this and a mark.
@@ -81,10 +86,12 @@ pub(super) fn mark_of(html: &str) -> Option<&str> {
 }
 
 /// Pastes the system clipboard.
-pub(super) fn paste(worker: &mut Worker, doc: &Doc) -> io::Result<()> {
+pub(super) fn paste(worker: &mut Worker, doc: &Doc) -> io::Result<bool> {
     let Some(clip) = clipboard::read().map_err(|error| io::Error::other(format!("{error:#}")))? else {
-        return Ok(());
+        return Ok(false);
     };
     let (mime, data) = flavor_of(clip);
-    worker.paste(doc, mime, &data)
+    if data.is_empty() { return Ok(false); }
+    worker.paste(doc, mime, &data)?;
+    Ok(true)
 }

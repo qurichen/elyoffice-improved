@@ -84,7 +84,7 @@ fn a_failed_input_still_reports_the_revision_it_reached() {
     let doc = worker.load(&crate::file_url(&source)).expect("the book loads");
     let worker = Mutex::new(worker);
     // Nothing merged to split: the kernel refuses.
-    let input = Input::Run { commands: vec![("cells.split", Vec::new())], at: None };
+    let input = Input::Run { commands: vec![("cells.split", Vec::new())], at: None, notify: true };
     let (outcome, now) = run(&worker, &doc, input);
     assert!(outcome.is_err(), "the split fails");
     let reached = worker.lock().expect("the worker lock").now(&doc).expect("the state");

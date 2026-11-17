@@ -3,7 +3,8 @@ param(
  [Parameter(Mandatory)][string]$BinaryDirectory,
  [Parameter(Mandatory)][string]$KernelDirectory,
  [Parameter(Mandatory)][string]$OutputDirectory,
- [Parameter(Mandatory)][string]$TemporaryDirectory
+ [Parameter(Mandatory)][string]$TemporaryDirectory,
+ [ValidateSet('doc','table')][string]$Application='table'
 )
 $ErrorActionPreference='Stop'
 if(-not$IsWindows){throw 'Windows is required'}
@@ -15,6 +16,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -Path "$PSScriptRoot/windows-native-ui.cs"
 Add-Type -Path "$PSScriptRoot/windows-trial-job.cs"
 . "$PSScriptRoot/windows-native-office-content.ps1"
+. "$PSScriptRoot/windows-native-office-actions.ps1"
 . "$PSScriptRoot/windows-native-log.ps1"
 Add-Type @'
 using System;
@@ -31,20 +33,32 @@ public static class ElyRecoveryMemory {
 $case=Join-Path $OutputDirectory ('native-recovery-'+[guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path $case|Out-Null
 $repo=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$binary=Join-Path $BinaryDirectory 'ely-table.exe'
+$slug="ely-$Application"
+$extension=@{doc='docx';table='xlsx'}[$Application]
+$binary=Join-Path $BinaryDirectory "$slug.exe"
 $worker=Join-Path $BinaryDirectory 'ely-lok-worker.exe'
-$source=Join-Path $case 'input.xlsx'
-Copy-Item -LiteralPath (Join-Path $repo 'packaging/windows/new/new.xlsx') -Destination $source
+$seed=Join-Path $repo "packaging/windows/new/new.$extension"
+$backup=Join-Path $case "backup.$extension"
+$source=Join-Path $case "input.$extension"
+Copy-Item -LiteralPath $seed -Destination $backup
+Copy-Item -LiteralPath $backup -Destination $source
 $sourceHash=(Get-FileHash -LiteralPath $source).Hash
+if($sourceHash -ne (Get-FileHash -LiteralPath $seed).Hash -or $sourceHash -ne (Get-FileHash -LiteralPath $backup).Hash){
+ throw 'Restored synthetic backup differs from seed'
+}
 $caseProfile=Join-Path $case 'profile'
-$log=Join-Path $caseProfile 'ely-table/ely.log'
-$marker='Round20 recovery 中文 😀'
+$log=Join-Path $caseProfile "$slug/ely.log"
+$marker=if($Application -eq 'doc'){'Alpha Doc recovery 中文 😀'}else{'Round20 recovery 中文 😀'}
 $job=$null;$app=$null;$handle=[IntPtr]0;$phase='first';$offset=0;$prefix=''
 $r=[ordered]@{completed=$false;injected_crash=$false;unexpected_cleanup=$false;stage='start';system_ime_tested=$false;encrypted_native_tested=$false;peak_workers=0;minimum_commit_mib=[long]::MaxValue;minimum_physical_mib=[long]::MaxValue}
+$r.app=$slug
+$r.restored_synthetic_backup=$true
+$r.original_sha256=$sourceHash
 $r.binary_sha256=(Get-FileHash -LiteralPath $binary).Hash
 $r.worker_sha256=(Get-FileHash -LiteralPath $worker).Hash
 $r.harness_sha256=(Get-FileHash -LiteralPath $PSCommandPath).Hash
 $r.reader_sha256=(Get-FileHash -LiteralPath "$PSScriptRoot/windows-native-office-content.ps1").Hash
+$r.actions_sha256=(Get-FileHash -LiteralPath "$PSScriptRoot/windows-native-office-actions.ps1").Hash
 $r.ui_helper_sha256=(Get-FileHash -LiteralPath "$PSScriptRoot/windows-native-ui.cs").Hash
 $r.job_helper_sha256=(Get-FileHash -LiteralPath "$PSScriptRoot/windows-trial-job.cs").Hash
 $r.log_reader_sha256=(Get-FileHash -LiteralPath "$PSScriptRoot/windows-native-log.ps1").Hash
@@ -75,13 +89,13 @@ function Wait-Until([scriptblock]$Check,[int]$Seconds=30) {
  }
  throw "Timed out at $($r.stage)"
 }
-function Capture([string]$Name) {
- $rect=[ElyNativeUI]::PhysicalBounds($handle)
+function Capture([string]$Name,[IntPtr]$Window=$handle) {
+ $rect=[ElyNativeUI]::PhysicalBounds($Window)
  $bitmap=[Drawing.Bitmap]::new($rect.R-$rect.L,$rect.B-$rect.T)
  $graphics=[Drawing.Graphics]::FromImage($bitmap)
  try{
   $dc=$graphics.GetHdc()
-  try{$ok=[ElyNativeUI]::PrintWindow($handle,$dc,2)}finally{$graphics.ReleaseHdc($dc)}
+  try{$ok=[ElyNativeUI]::PrintWindow($Window,$dc,2)}finally{$graphics.ReleaseHdc($dc)}
   if(-not$ok){throw 'Owned window capture failed'}
   $bitmap.Save((Join-Path $case "$Name.png"))
  }finally{$graphics.Dispose();$bitmap.Dispose()}
@@ -117,43 +131,26 @@ function Drain {
  $r["${phase}_error_lines"]=@([regex]::Matches($stderr,'(?m)^.*\bERROR\b[^\r\n]*')|ForEach-Object Value)
  $job.Dispose();$script:job=$null;$script:app=$null
 }
-function Type-Text([string]$Text) {
- foreach($character in $Text.ToCharArray()){
-  if(-not[ElyNativeUI]::PostMessageW($handle,0x102,[IntPtr][int]$character,[IntPtr]0)){throw 'Owned character post failed'}
- }
-}
-function Write-Cell([string]$Address,[string]$Text) {
- $before=[regex]::Matches((Log-Text),'ran cell.goto').Count
- [ElyNativeUI]::Click($handle,80,193);[ElyNativeUI]::Frame($handle)
- [ElyNativeUI]::Key($handle,35)
- for($i=0;$i -lt 40;$i++){[ElyNativeUI]::Key($handle,8)}
- Type-Text $Address;[ElyNativeUI]::Key($handle,13)
- Wait-Until {([regex]::Matches((Log-Text),'ran cell.goto').Count) -gt $before}
- [ElyNativeUI]::Frame($handle)
- $before=[regex]::Matches((Log-Text),'ran cell.enter').Count
- [ElyNativeUI]::Click($handle,400,193);[ElyNativeUI]::Frame($handle)
- [ElyNativeUI]::Key($handle,35)
- for($i=0;$i -lt 40;$i++){[ElyNativeUI]::Key($handle,8)}
- Type-Text $Text;[ElyNativeUI]::Key($handle,13)
- Wait-Until {([regex]::Matches((Log-Text),'ran cell.enter').Count) -gt $before}
- [ElyNativeUI]::Frame($handle)
-}
+function Count-Log([string]$Pattern) { return [regex]::Matches((Log-Text),$Pattern).Count }
 try{
  Start-App 'first'
  $r.stage='edit'
- Write-Cell 'A1' $marker
- Write-Cell 'B1' '=1+2'
+ if($Application -eq 'doc'){Write-DocParagraph $marker}else{
+  Write-Cell 'A1' $marker
+  Write-Cell 'B1' '=1+2'
+ }
  $r.stage='wait-complete-point';$script:point=$null
  Wait-Until {
-  $root=Join-Path $caseProfile 'ely-table/recovery'
+  $root=Join-Path $caseProfile "$slug/recovery"
   if(-not(Test-Path -LiteralPath $root)){return $false}
   foreach($candidate in Get-ChildItem -LiteralPath $root -Recurse -File -Filter '*.bin'|Sort-Object LastWriteTimeUtc -Descending){
-   try{Assert-ElyOfficeContent $candidate.FullName 'table' $marker '' $false $false;$script:point=$candidate.FullName;return $true}
+   try{Assert-ElyOfficeContent $candidate.FullName $Application $marker '' $false $false;$script:point=$candidate.FullName;return $true}
    catch{$r.last_point_read_error=$_.Exception.Message}
   }
   return $false
  } 45
  Copy-Item -LiteralPath $point -Destination "$case/committed-point.bin"
+ Assert-ElyOfficeContent "$case/committed-point.bin" $Application $marker '' $false $false
  $r.point_sha256=(Get-FileHash -LiteralPath "$case/committed-point.bin").Hash
  $r.complete_point_before_crash=$true
  $r.pre_injection_error_lines=@([regex]::Matches((Log-Text),'(?m)^.*\bERROR\b[^\r\n]*')|ForEach-Object Value)
@@ -168,7 +165,7 @@ try{
  Start-App 'reopen'
  Wait-Until {
   $text=Log-Text
-  $restore=[regex]::Match($text,'recovery: reopening a xlsx')
+  $restore=[regex]::Match($text,"recovery: reopening a $extension\b")
   if(-not$restore.Success){return $false}
   $opens=@([regex]::Matches($text,'opened .+ as tab \d+, risk '))
   $after=@($opens|Where-Object {$_.Index -gt $restore.Index})
@@ -177,15 +174,11 @@ try{
  $r.crash_copy_opened=$true
  Capture 'restored'
  $r.stage='save-recovered-copy'
- [ElyNativeUI]::Click($handle,163,87);[ElyNativeUI]::Frame($handle)
- [ElyNativeUI]::Click($handle,205,293)
- $script:panel=[IntPtr]0
- Wait-Until {$script:panel=[ElyNativeUI]::Dialog([uint32]$app.Id,1001,'Edit');$panel -ne [IntPtr]0}
- $saved=Join-Path $case 'recovered-copy.xlsx'
- [ElyNativeUI]::Text([ElyNativeUI]::Child($panel,1001,'Edit'),$saved)
- [ElyNativeUI]::Command($panel,1)
+ File-Menu
+ $saved=Join-Path $case "recovered-copy.$extension"
+ Save-Panel $saved -Record $r
  Wait-Until {(Log-Text) -match 'office: saved ' -and (Test-Path -LiteralPath $saved)}
- Assert-ElyOfficeContent $saved 'table' $marker '' $false $false
+ Assert-ElyOfficeContent $saved $Application $marker '' $false $false
  $r.recovered_contents_verified=$true
  $r.saved_sha256=(Get-FileHash -LiteralPath $saved).Hash
  $r.stage='normal-close'
@@ -193,8 +186,10 @@ try{
  if(-not$app.WaitForExit(15000)){throw 'Recovered app did not close normally'}
  Drain
  if($r.reopen_exit_code -ne 0 -or $r.reopen_error_lines.Count){throw 'Recovered app exit/log failed'}
- Assert-ElyOfficeContent $saved 'table' $marker '' $false $false
- if((Get-FileHash -LiteralPath $source).Hash -ne $sourceHash){throw 'Recovery overwrote original input'}
+ Assert-ElyOfficeContent $saved $Application $marker '' $false $false
+ if((Get-FileHash -LiteralPath $source).Hash -ne $sourceHash -or (Get-FileHash -LiteralPath $backup).Hash -ne $sourceHash){
+  throw 'Recovery changed the original input or backup'
+ }
  $r.original_unchanged=$true
  $r.completed=$true
 }catch{

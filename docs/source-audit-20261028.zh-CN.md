@@ -82,6 +82,6 @@ Windows原生`native-after/results.json`：验证程序退出码0，只启动原
 
 ## 独立复审
 
-独立R1：**PASS**。报告已原字节归档至[独立审查记录](reviews/source-audit-20261028-r1.md)，SHA256为`5BC5FFBBD411DC49EEF014BCC11F2E086B8D8DAA92858F167B45CC5204394D79`。
+独立R1：**PASS**。报告已原字节归档至[独立审查记录](../tasks/reviews/local-source-audit-20261028-r1.md)，SHA256为`5BC5FFBBD411DC49EEF014BCC11F2E086B8D8DAA92858F167B45CC5204394D79`。
 
 审查者只读实现、日志和制品并重新计算散列，没有实施修复或另跑构建。结论仅覆盖本次六处实现和相应证据，不代表整套软件没有其他缺陷。最终保护检查为3907原件、9允许修改、5新增；501项Rust与15项官网测试、445份历史制品、2709份构建输入、120项暂存和72份补丁核对通过。

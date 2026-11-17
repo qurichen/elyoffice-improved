@@ -1,6 +1,6 @@
 use std::{fs, io, path::Path};
 
-pub(super) fn publish(
+pub(crate) fn publish(
     dest: &Path,
     write: impl FnOnce(&mut fs::File) -> io::Result<()>,
 ) -> io::Result<()> {

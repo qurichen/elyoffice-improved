@@ -24,7 +24,7 @@ fn sign_in_waits_for_an_address_and_a_password_and_enter_sends(cx: &mut TestAppC
     tab(1, cx);
     write("ada@example", cx);
     tab(2, cx);
-    write("DEMO_ONLY_PASSWORD", cx);
+    write("INVALID_EXAMPLE_PASSWORD_DO_NOT_USE", cx);
     tap("enter", cx);
     assert!(
         said(&host, cx).is_empty(),
@@ -36,7 +36,7 @@ fn sign_in_waits_for_an_address_and_a_password_and_enter_sends(cx: &mut TestAppC
     tap("space", cx);
     tab(2, cx);
     tap("enter", cx);
-    assert_eq!(said(&host, cx), ["ada@example.com DEMO_ONLY_PASSWORD true"]);
+    assert_eq!(said(&host, cx), ["ada@example.com INVALID_EXAMPLE_PASSWORD_DO_NOT_USE true"]);
 }
 
 fn signup(_: &Bench, owner: Entity<Bench>) -> AnyElement {
@@ -60,7 +60,7 @@ fn sign_up_waits_for_every_rule_and_the_terms(cx: &mut TestAppContext) {
     tab(2, cx);
     write("ada@example.com", cx);
     tab(3, cx);
-    write("DEMOxxx1", cx);
+    write("abcdefg1", cx);
     tap("enter", cx);
     assert!(said(&host, cx).is_empty(), "the terms are not yet accepted");
     tab(5, cx);
@@ -74,7 +74,7 @@ fn sign_up_waits_for_every_rule_and_the_terms(cx: &mut TestAppContext) {
     );
     write("1", cx);
     tap("enter", cx);
-    assert_eq!(said(&host, cx), ["Ada ada@example.com DEMOxxx1"]);
+    assert_eq!(said(&host, cx), ["Ada ada@example.com abcdefg1"]);
 }
 
 fn providers(bench: &Bench, owner: Entity<Bench>) -> AnyElement {
@@ -185,14 +185,14 @@ fn factor(bench: &Bench, owner: Entity<Bench>) -> AnyElement {
 fn a_failed_code_clears_the_boxes_for_the_next(cx: &mut TestAppContext) {
     let (host, cx) = bench(factor, cx);
     tab(1, cx);
-    write("000000", cx);
+    write("123456", cx);
     host.update(cx, |bench, cx| {
         bench.failed = 1;
         cx.notify();
     });
     settle(cx);
-    write("999999", cx);
-    assert_eq!(said(&host, cx), ["000000", "999999"]);
+    write("654321", cx);
+    assert_eq!(said(&host, cx), ["123456", "654321"]);
 }
 
 /// Stops: email, password, its eye, the box, Forgot password.
@@ -223,7 +223,7 @@ fn sign_in_rests_while_busy(cx: &mut TestAppContext) {
     tab(1, cx);
     write("ada@example.com", cx);
     tab(2, cx);
-    write("DEMO_ONLY_PASSWORD", cx);
+    write("INVALID_EXAMPLE_PASSWORD_DO_NOT_USE", cx);
     tap("enter", cx);
     tab(5, cx);
     tap("space", cx);
@@ -237,7 +237,7 @@ fn sign_up_waits_for_a_name(cx: &mut TestAppContext) {
     tab(2, cx);
     write("ada@example.com", cx);
     tab(3, cx);
-    write("DEMOxxx1", cx);
+    write("abcdefg1", cx);
     tab(5, cx);
     tap("space", cx);
     tab(3, cx);
@@ -246,7 +246,7 @@ fn sign_up_waits_for_a_name(cx: &mut TestAppContext) {
     tab(1, cx);
     write("Ada", cx);
     tap("enter", cx);
-    assert_eq!(said(&host, cx), ["Ada ada@example.com DEMOxxx1"]);
+    assert_eq!(said(&host, cx), ["Ada ada@example.com abcdefg1"]);
 }
 
 fn busy_sent(_: &Bench, owner: Entity<Bench>) -> AnyElement {

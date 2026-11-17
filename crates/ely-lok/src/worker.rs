@@ -225,6 +225,7 @@ fn answer(lok: &Lok, tag: u8, id: u64, payload: &[u8]) {
         tag::GRAPHIC => input::graphic(unpack),
         tag::POST_TEXT => input::text(unpack),
         tag::POST_UNO => input::uno(unpack),
+        tag::RESET_SELECTION => input::search::reset_selection(unpack),
         tag::COPY => input::copy(unpack),
         tag::PASTE => input::paste(unpack),
         tag::CUT => input::cut(unpack),

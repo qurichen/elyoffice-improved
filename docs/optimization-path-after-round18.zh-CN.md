@@ -24,7 +24,7 @@
   加密原生恢复、多日使用及安装升级卸载仍有验收缺口。
 
 依据：[第18轮记录](windows-validation-round18.md)、
-[最终审查](reviews/round18-data-r3.md)、
+[最终审查](../tasks/reviews/local-round18-data-r3.md)、
 [既有兼容性遗留项](ooxml-fidelity-round10.md#remaining-fidelity-work)。
 
 主线继续使用现有Rust/GPUI、LibreOfficeKit和独立worker。在既有结构内吸收

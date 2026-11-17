@@ -56,7 +56,38 @@ function Read-ElyTableCell([string]$Path,[ValidateSet('A1','A2','B1')][string]$A
  }
  throw "Missing OpenDocument cell: $Address"
 }
-function Assert-ElyOfficeContent([string]$Path,[string]$Application,[string]$Marker,[string]$Second,[bool]$AfterCancel,[bool]$OpenDocument) {
+function Read-ElyOdtParagraph([Xml.XmlNode]$Node) {
+ @(
+  foreach($child in $Node.ChildNodes){
+   if($child.NodeType -in @('Text','Whitespace','SignificantWhitespace')){$child.Value}
+   elseif($child.NamespaceURI -eq 'urn:oasis:names:tc:opendocument:xmlns:text:1.0' -and $child.LocalName -eq 'span'){
+    Read-ElyOdtParagraph $child
+   }
+  }
+ ) -join ''
+}
+function Assert-ElyOfficeContent([string]$Path,[ValidateSet('doc','table','show')][string]$Application,[string]$Marker,[string]$Second,[bool]$AfterCancel,[bool]$OpenDocument) {
+ if($Application -eq 'doc'){
+  $part=if($OpenDocument){'content.xml'}else{'word/document.xml'}
+  $xml=Read-ElyOfficePart $Path $part
+  $ns=[Xml.XmlNamespaceManager]::new($xml.NameTable)
+  if($OpenDocument){
+   $ns.AddNamespace('office','urn:oasis:names:tc:opendocument:xmlns:office:1.0')
+   $ns.AddNamespace('text','urn:oasis:names:tc:opendocument:xmlns:text:1.0')
+   $paragraphs=@($xml.SelectNodes('/office:document-content/office:body/office:text/text:p',$ns)|ForEach-Object {Read-ElyOdtParagraph $_})
+  }else{
+   $ns.AddNamespace('w','http://schemas.openxmlformats.org/wordprocessingml/2006/main')
+   $paragraphs=@($xml.SelectNodes('/w:document/w:body/w:p',$ns)|ForEach-Object {
+    @($_.SelectNodes('./w:r/w:t',$ns)|ForEach-Object InnerText) -join ''
+   })
+  }
+  $expected=if($AfterCancel){2}else{1}
+  if($paragraphs.Count -ne $expected -or $paragraphs[0] -cne $Marker -or
+      ($AfterCancel -and $paragraphs[1] -cne $Second)){
+   throw "Saved document paragraphs differ (expected $expected)"
+  }
+  return
+ }
  if($Application -eq 'show'){
   $part=if($OpenDocument){'content.xml'}else{'ppt/presentation.xml'}
   $xml=Read-ElyOfficePart $Path $part

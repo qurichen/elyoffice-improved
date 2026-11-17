@@ -76,6 +76,11 @@ impl Doc {
         Unpack::new(&payload).str()
     }
 
+    pub(crate) fn reset_selection(&self, worker: &mut Worker) -> io::Result<()> {
+        worker.request(tag::RESET_SELECTION, &Pack::new().u64(worker.doc_id(self)?).bytes())?;
+        Ok(())
+    }
+
     /// Completes `name` if still offered (TABLE-03).
     pub fn complete_function(
         &self,

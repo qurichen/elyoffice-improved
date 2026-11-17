@@ -97,7 +97,7 @@ PPTX的三条引用均指向实际可解析的slide部件。两组输入和拒�
 项暂存及index字节实算保护。原Rust/Cargo/vendor/worker源码不变；没有新
 构建，因此不产生本轮新增量缓存。完整清单为
 `E:/ElyOfficeBuild/qa-round24/artifacts.json`。
-[独立R1报告](reviews/round24-log-r1.md)已字节一致归档，
+[独立R1报告](../tasks/reviews/local-round24-log-r1.md)已字节一致归档，
 只对检测器读取修复和所列验证判PASS，不关闭第23轮历史现场的归因边界。
 
 ## 历史现场与后续

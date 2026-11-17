@@ -99,7 +99,7 @@ Hello，没有未选中的DO_NOT_SEND_THIS、文档路径或Authorization，收�
 3898个原有文件保留，11个授权原件修改；13份当前代码/依赖源对与25份未重叠
 继承源对逐字节核对。203份历史制品、148份本轮早期制品和原120项暂存/index、
 72补丁保持。清单为`E:/ElyOfficeBuild/qa-round26/artifacts.json`。
-[独立R1报告](reviews/round26-translation-r1.md)已字节一致归档；审查前8项
+[独立R1报告](../tasks/reviews/local-round26-translation-r1.md)已字节一致归档；审查前8项
 新增项目文件，加归档报告后共9项。三条本轮任务在PASS后勾选。
 
 ## 范围

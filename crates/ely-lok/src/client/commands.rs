@@ -20,6 +20,12 @@ impl Worker {
         let mut addressed = checked;
         let mut selection = false;
         for (id, values) in commands {
+            if *id == "find.replace_selection" && (!checked || commands.len() != 1) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "selection replacement requires its own checked command",
+                ));
+            }
             let command = crate::commands::find(id)?;
             command.args_json(values)?;
             addressed |= command.addressed(values);

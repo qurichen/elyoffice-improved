@@ -54,7 +54,11 @@ def tasks():
     for line in read("tasks/TASKS.md").splitlines():
         if m := re.match(r"- \[(.)\] (C[\d.]+[a-z]?) ", line):
             yield m.group(2) + ("" if m.group(1) == "x" else f"（{m.group(1)}）"), set(cites(line)), line
-    for line in read("agents.md").splitlines():
+    agent_docs = "docs/agents"
+    required = {os.path.join(agent_docs, name) for name in ("commands.md", "components.md", "decisions-2026-10.md")}
+    extra = {os.path.join(agent_docs, name) for name in os.listdir(os.path.join(ROOT, agent_docs)) if name.endswith(".md")}
+    agent_text = "\n".join(read(name) for name in ["agents.md", *sorted(required | extra)])
+    for line in agent_text.splitlines():
         if m := re.match(r"- (\d{4}-\d\d-\d\d)[^：]*：.*?（(C[\d.]+)", line):
             yield f"决策 {m.group(2)}", set(cites(line)), line
 

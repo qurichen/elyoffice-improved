@@ -14,7 +14,7 @@ if(-not$records.Count){throw 'Native suite is empty'}
 $checks=@()
 foreach($record in $records){
  $r=$record.result
- if($r.app -notin @('ely-table','ely-show')){throw 'Unexpected native application'}
+ if($r.app -notin @('ely-doc','ely-table','ely-show')){throw 'Unexpected native application'}
  $case=[IO.Path]::GetFullPath($record.suite)
  if(-not$case.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw 'Native case escapes suite'}
  foreach($key in @('completed','default_extension_and_contents','cancel_then_ordinary_save_keeps_edits','declined_overwrite_preserves_target','explicit_format_contents','original_unchanged','reopen_unchanged','first_job_empty','reopen_job_empty')){
@@ -24,9 +24,16 @@ foreach($record in $records){
  $binary=Join-Path $BinaryDirectory "$($r.app).exe"
  $worker=Join-Path $BinaryDirectory 'ely-lok-worker.exe'
  if((Get-FileHash -LiteralPath $binary).Hash -ne $r.binary_sha256 -or (Get-FileHash -LiteralPath $worker).Hash -ne $r.worker_sha256){throw 'Native binary identity differs'}
- $helpers=@{harness_sha256='windows-native-office-trial.ps1';reader_sha256='windows-native-office-content.ps1';ui_helper_sha256='windows-native-ui.cs';job_helper_sha256='windows-trial-job.cs'}
+ $helpers=@{harness_sha256='windows-native-office-trial.ps1';reader_sha256='windows-native-office-content.ps1';actions_sha256='windows-native-office-actions.ps1';ui_helper_sha256='windows-native-ui.cs';job_helper_sha256='windows-trial-job.cs'}
  foreach($key in $helpers.Keys){if((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $helpers[$key])).Hash -ne $r.$key){throw "Native helper differs: $key"}}
- foreach($phase in @('first','reopen')){
+ $phases=@('first','reopen')
+ if($r.app -eq 'ely-doc'){
+  if(-not$r.docx_reopen_unchanged -or $r.'reopen-docx_job_empty' -ne $true -or $r.'reopen-docx_exit_code' -ne 0){
+   throw 'Native DOCX reopen assertion failed'
+  }
+  $phases+=@('reopen-docx')
+ }
+ foreach($phase in $phases){
   $path=Join-Path $case "$phase-stderr.log"
   $log=Get-Content -LiteralPath $path -Raw
   if(-not$log){throw 'Native stderr is empty'}

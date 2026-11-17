@@ -1,6 +1,9 @@
 use anyhow::{Context as _, Result, ensure};
 use windows::{Win32::UI::Shell::IFileSaveDialog, core::HSTRING};
 
+mod presence;
+pub(crate) use presence::target_exists;
+
 pub(crate) fn configure(
     dialog: &IFileSaveDialog,
     name: Option<&str>,

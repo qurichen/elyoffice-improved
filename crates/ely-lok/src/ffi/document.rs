@@ -145,6 +145,12 @@ impl Document {
         call!(class, 54, F, self.doc)
     }
 
+    pub fn reset_selection(&self) {
+        let class = unsafe { (*self.doc).class };
+        type F = unsafe extern "C" fn(*mut Doc);
+        call!(class, 21, F, self.doc);
+    }
+
     /// The view clipboard in `mimes`; empty ones skipped (LOK-06).
     pub fn clipboard(&self, mimes: &[&str]) -> io::Result<Vec<(String, Vec<u8>)>> {
         let class = unsafe { (*self.doc).class };

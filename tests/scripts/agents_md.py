@@ -36,7 +36,10 @@ def glob_names(module: str, sub: str) -> set[str]:
 
 
 count = 0
-for module, listed in CLAIM.findall((root / "agents.md").read_text()):
+agent_docs = root / "docs/agents"
+required = {agent_docs / name for name in ("commands.md", "components.md", "decisions-2026-10.md")}
+agent_text = "\n".join(path.read_text() for path in [root / "agents.md", *sorted(required | set(agent_docs.glob("*.md")))])
+for module, listed in CLAIM.findall(agent_text):
     public = public_names(module)
     for name in (n.strip() for n in listed.split(",")):
         if name not in public:

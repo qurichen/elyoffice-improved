@@ -574,6 +574,33 @@ impl Platform for TestPlatform {
         oneshot::channel().1
     }
 
+    #[cfg(all(windows, any(test, feature = "test-support")))]
+    fn prompt_for_new_file(
+        &self,
+        directory: &Path,
+        suggested_name: Option<&str>,
+        _extension: &str,
+        separate_overwrite: Option<(&str, &str)>,
+    ) -> oneshot::Receiver<Result<Option<crate::WindowsSaveSelection>>> {
+        let path = self.prompt_for_new_path(directory, suggested_name);
+        let record_presence = separate_overwrite.is_some();
+        let (sender, receiver) = oneshot::channel();
+        self.foreground_executor()
+            .spawn(async move {
+                if let Ok(result) = path.await {
+                    let _ = sender.send(result.and_then(|path| {
+                        path.map(|path| -> Result<crate::WindowsSaveSelection> {
+                            let existed = record_presence.then(|| path.try_exists()).transpose()?;
+                            Ok(crate::WindowsSaveSelection { path, existed })
+                        })
+                        .transpose()
+                    }));
+                }
+            })
+            .detach();
+        receiver
+    }
+
     fn can_select_mixed_files_and_dirs(&self) -> bool {
         true
     }

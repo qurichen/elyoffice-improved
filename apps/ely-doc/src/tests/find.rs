@@ -86,6 +86,73 @@ fn find_counts_steps_replaces_and_counts_words() {
 }
 
 #[test]
+fn selection_mode_clears_find_highlights_and_keeps_replacement_inside_the_new_selection() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let mut cx = TestAppContext::single();
+    let _quit = ely_ui::testing::quit_on_drop(&cx);
+    let Some(docs) = docs(&mut cx, dir.path()) else {
+        eprintln!("SKIP: no LOK build");
+        return;
+    };
+    let source = dir.path().join("scope.fodt");
+    std::fs::write(&source, r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text"><office:body><office:text><text:p>cat outside one</text:p><text:p>cat inside</text:p><text:p>cat outside two</text:p></office:text></office:body></office:document>"#).unwrap();
+    with_window(&mut cx, &docs, |docs, _, cx| docs.open_file(source, cx));
+    settle(&cx, |app| docs.read(app).active_tab().is_some());
+    settled(&cx, &docs);
+    let (id, worker, doc, view) = cx.update(|app| {
+        let docs = docs.read(app);
+        let tab = docs.active_tab().unwrap();
+        (tab.id, docs.core.worker.clone(), tab.doc.clone(), tab.view.clone())
+    });
+    with_window(&mut cx, &docs, |docs, window, cx| {
+        docs.on_replace_open(&ely_office::OpenReplace, window, cx);
+    });
+    let query = finder(&cx, &docs, |finder| finder.query.clone());
+    let replacement = finder(&cx, &docs, |finder| finder.replace.clone().unwrap());
+    cx.update(|app| {
+        query.update(app, |field, cx| field.set_text("cat", cx));
+        replacement.update(app, |field, cx| field.set_text("dog", cx));
+    });
+    settle(&cx, |app| total(app, &docs) == Some(3));
+    cx.update(|app| docs.update(app, |docs, cx| docs.set_selection_scope(true, cx)));
+    settle(&cx, |app| view.read(app).settled() && view.read(app).selection().is_empty());
+    cx.update(|app| {
+        let sent = view.read(app).sent();
+        docs.update(app, |docs, cx| docs.replace(true, cx));
+        assert_eq!(view.read(app).sent(), sent, "without a selection no edit queues");
+    });
+
+    let at = {
+        let mut worker = worker.lock().unwrap();
+        for key in [1028 | 0x2000, 1024, 1029 | 0x1000] {
+            worker.post_key(&doc, 0, key).unwrap();
+        }
+        assert_eq!(doc.selection_text(&mut worker).unwrap(), "cat inside");
+        worker.now(&doc).unwrap()
+    };
+    settle(&cx, |app| view.read(app).read_at() == at && view.read(app).can_replace_selection());
+    cx.update(|app| {
+        let sent = view.read(app).sent();
+        query.update(app, |field, cx| field.set_text("at", cx));
+        assert_eq!(view.read(app).sent(), sent, "typing a query preserves the selection");
+        query.update(app, |field, cx| field.set_text("cat", cx));
+        docs.update(app, |docs, cx| docs.replace(true, cx));
+        assert_eq!(view.read(app).sent(), sent + 1, "only the checked edit queues");
+    });
+    settled(&cx, &docs);
+    let out = dir.path().join("scoped.odt");
+    with_window(&mut cx, &docs, |docs, window, cx| {
+        docs.write_as(id, out.clone(), None, window, cx);
+    });
+    written(&cx, &out, None);
+    let text = text_of(&mut cx, &docs, &out);
+    for paragraph in ["cat outside one", "dog inside", "cat outside two"] {
+        assert!(text.contains(paragraph), "{text}");
+    }
+}
+
+#[test]
 fn a_misspelled_word_offers_suggestions() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let mut cx = TestAppContext::single();

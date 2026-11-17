@@ -170,7 +170,7 @@ pub fn copyable(cx: &App) -> impl IntoElement + use<> {
     )
     .child(probe(
         "copy-token",
-        CopyableText::new("token", "DEMO_ONLY_COPY_VALUE").mono(),
+        CopyableText::new("token", "INVALID_EXAMPLE_KEY_DO_NOT_USE").mono(),
     ))
 }
 

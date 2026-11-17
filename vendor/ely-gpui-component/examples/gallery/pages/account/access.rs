@@ -190,14 +190,14 @@ fn security() -> Security {
             ApiKey {
                 key: "ci".into(),
                 name: "CI".into(),
-                hint: "DEMO_HINT_0001".into(),
+                hint: "INVALID_EXAMPLE_KEY_DO_NOT_USE".into(),
                 created: "Made 3 Sep 2026".into(),
                 used: "Last used today".into(),
             },
             ApiKey {
                 key: "backup".into(),
                 name: "Backups".into(),
-                hint: "DEMO_HINT_0002".into(),
+                hint: "INVALID_EXAMPLE_KEY_DO_NOT_USE".into(),
                 created: "Made 12 Aug 2026".into(),
                 used: "Never used".into(),
             },
@@ -225,12 +225,12 @@ pub fn security_page(window: &mut Window, cx: &mut App) -> impl IntoElement + us
                     ApiKey {
                         key,
                         name,
-                        hint: "DEMO_HINT_0003".into(),
+                        hint: "INVALID_EXAMPLE_KEY_DO_NOT_USE".into(),
                         created: "Made today".into(),
                         used: "Never used".into(),
                     },
                 );
-                security.secret = Some("DEMO_ONLY_NO_VALID_CREDENTIAL".into());
+                security.secret = Some("INVALID_EXAMPLE_KEY_DO_NOT_USE".into());
             })
         },
         move |key, _, cx| {

@@ -49,7 +49,7 @@ for($cycle=1;$cycle -le $Cycles;$cycle++){
   $info=[Diagnostics.ProcessStartInfo]::new($binary)
   $info.UseShellExecute=$false
   $info.ArgumentList.Add($InputFile)
-  foreach($pair in @{ELY_DATA_DIR=$caseProfile;ELY_LOK_DIR=$KernelDirectory;ELY_LOK_WORKER=$worker;ELY_SMOKE='hold';ELY_NO_DIALOG='1';ELY_LOCALE='en';TEMP=$TemporaryDirectory;TMP=$TemporaryDirectory}.GetEnumerator()){$info.Environment[$pair.Key]=$pair.Value}
+  foreach($pair in @{ELY_DATA_DIR=$caseProfile;ELY_LOK_DIR=$KernelDirectory;ELY_LOK_WORKER=$worker;ELY_SMOKE='hold';ELY_NO_DIALOG='1';ELY_LOCALE='en';ELY_LOG='info';TEMP=$TemporaryDirectory;TMP=$TemporaryDirectory}.GetEnumerator()){$info.Environment[$pair.Key]=$pair.Value}
   $job=[ElyTrialJob]::Start($info)
   $app=$job.Root
   $r.pid=$app.Id

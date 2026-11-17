@@ -187,7 +187,7 @@ exit101，无SKIP/资源中止/强制回收。测试保留Entity引用、真实�
 仍未确认，受控恢复显示通过不意味着该来源已被归因或修复。
 
 正式独立R1复核通过，报告逐字归档为
-[`local-round20-recovery-r1.md`](reviews/round20-recovery-r1.md)，
+[`local-round20-recovery-r1.md`](../tasks/reviews/local-round20-recovery-r1.md)，
 任务已按实际结果完成。真实空间不足、原生加密恢复及其它崩溃边界仍待后续验收。
 
 ## 原文件保护与范围

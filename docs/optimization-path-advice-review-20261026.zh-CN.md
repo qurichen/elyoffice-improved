@@ -84,7 +84,7 @@ DOCX/XLSX/PPTX仍须兼容。既有阶段1/2已将安全与兼容提前，本次
   [LOK清单](../crates/ely-lok/Cargo.toml)将view设为可选，分层不是从零开始。
 - [现有无障碍记录](accessibility.md)列出段落文本桥接及光标/选区缺口；
   这些历史说明需由Windows当前版本实测更新，不能当成各平台最新完整结论。
-- [现有Gitea发布流程](github-publishing.md#upstream-infrastructure-still-present)有上游机器路径和上传
+- [现有Gitea发布流程](../.gitea/workflows/release.yml)有上游机器路径和上传
   行为；本次不执行它。[许可证收集](../packaging/crates.py)已有Rust依赖
   收集，不能因此宣称当前fork已经产出涵盖C++外部库/字体的完整SBOM。
 - 当前三件套/共用库清单未显示专用无网络构建选项，平台库仍依赖HTTP库；

@@ -106,7 +106,7 @@ worker沿用第17轮版本，内核保持72补丁；发布程序和五个测试�
 
 最终清单为`E:/ElyOfficeBuild/qa-round23/artifacts.json`，包含失败对照、
 逐项测试名、程序散列、独立内容报告和窗口结果。
-[独立R1报告](reviews/round23-delimiter-r1.md)已字节一致归档，
+[独立R1报告](../tasks/reviews/local-round23-delimiter-r1.md)已字节一致归档，
 只对本轮CSV实现、所列验证和保护范围判PASS；`LOCAL.R23.REMAIN`继续未勾选。
 原生首轮失败及后续范围边界不因审查通过而取消。
 

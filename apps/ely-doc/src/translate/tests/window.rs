@@ -46,6 +46,8 @@ fn selected_text_preview_sends_only_the_selection_and_copy_keeps_the_document_cl
         for _ in 0..5 { worker.post_key(&doc, 0, 1027 | 4096).unwrap(); }
         assert_eq!(doc.selection_text(&mut worker).unwrap(), "Hello");
     }
+    let selected = worker.lock().unwrap().now(&doc).unwrap();
+    settle(&cx, |app| docs.read(app).active_tab().unwrap().view.read(app).read_at() == selected);
     with_window(&mut cx, &docs, |docs, window, cx| docs.on_translate(&TranslateSelection, window, cx));
     settle(&cx, |app| matches!(docs.read(app).dialog, Some(crate::actions::Dialog::Translation(_))));
     let panel = panel(&cx, &docs);

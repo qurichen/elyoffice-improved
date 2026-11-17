@@ -79,7 +79,7 @@ fn keys(bench: &Bench, owner: Entity<Bench>) -> AnyElement {
     let key = ApiKey {
         key: "ci".into(),
         name: "CI".into(),
-        hint: "DEMO_HINT_0001".into(),
+        hint: "sk_…4f2a".into(),
         created: "Made 3 Sep".into(),
         used: "Never used".into(),
     };
@@ -92,7 +92,7 @@ fn keys(bench: &Bench, owner: Entity<Bench>) -> AnyElement {
         move |_, cx| say(&done, "done".into(), cx),
     );
     match bench.sent {
-        true => manager.secret("DEMO_ONLY_NO_VALID_CREDENTIAL").into_any_element(),
+        true => manager.secret("INVALID_EXAMPLE_19").into_any_element(),
         false => manager.into_any_element(),
     }
 }

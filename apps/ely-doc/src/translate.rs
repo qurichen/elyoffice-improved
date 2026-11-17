@@ -1,6 +1,7 @@
 mod config;
 mod dialog;
 mod transport;
+mod request;
 #[cfg(test)]
 mod tests;
 
@@ -13,8 +14,9 @@ use gpui::{App, AppContext as _, Context, Entity, Menu, MenuItem, WeakEntity, Wi
 
 use crate::{actions::Dialog, docs::Docs};
 use config::Connection;
+use request::Task;
 
-actions!(doc, [TranslateSelection]);
+actions!(doc, [TranslateSelection, WriteText]);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Failure {
@@ -22,6 +24,17 @@ pub(super) enum Failure {
 }
 
 impl Failure {
+    fn key_for(self, writing: bool) -> &'static str {
+        if writing {
+            match self {
+                Self::Disabled => return "writing.disabled", Self::Empty => return "writing.empty",
+                Self::TooLong => return "writing.too_long", Self::Response => return "writing.response",
+                _ => {}
+            }
+        }
+        self.key()
+    }
+
     fn key(self) -> &'static str {
         match self {
             Self::Disabled => "translation.disabled", Self::Configuration => "translation.configuration",
@@ -36,7 +49,10 @@ impl Failure {
 pub(super) struct Translation {
     owner: WeakEntity<Docs>,
     source: String,
+    prompt: Option<Entity<TextInput>>,
     output: String,
+    origin: Option<crate::trace::Origin>,
+    trace_mode: bool,
     endpoint: Entity<TextInput>,
     model: Entity<TextInput>,
     secret: Entity<TextInput>,
@@ -54,6 +70,26 @@ impl Drop for Translation {
 }
 
 impl Translation {
+    fn writing(&self) -> bool { self.prompt.is_some() }
+
+    fn new_writing(owner: WeakEntity<Docs>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut panel = Self::new(owner, String::new(), window, cx);
+        let prompt = cx.new(|cx| TextInput::new(window, cx).multi_line(3, 6)
+            .label(Docs::text(cx, "writing.prompt", &[])).max_len(transport::INPUT_LIMIT));
+        cx.subscribe(&prompt, |panel, _, event, cx| {
+            if matches!(event, ely_gpui_component::forms::InputEvent::Changed) {
+                panel.output.clear(); panel.origin = None; panel.notice = None; cx.notify();
+            }
+        }).detach();
+        panel.prompt = Some(prompt);
+        panel
+    }
+
+    pub(crate) fn set_trace_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.trace_mode = enabled;
+        cx.notify();
+    }
+
     fn new(owner: WeakEntity<Docs>, source: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let loaded = config::store().map_err(|_| Failure::Settings)
             .and_then(|store| Connection::load(&store).map(|c| (store, c)));
@@ -68,10 +104,11 @@ impl Translation {
             if matches!(event, ely_gpui_component::forms::InputEvent::Changed) {
                 panel.secret.update(cx, |field, cx| field.set_text("", cx));
                 panel.output.clear();
+                panel.origin = None;
                 cx.notify();
             }
         }).detach();
-        Self { owner, source, output: String::new(), endpoint, model, secret,
+        Self { owner, source, prompt: None, output: String::new(), origin: None, trace_mode: false, endpoint, model, secret,
             enabled: config.enabled, use_key: config.use_key, store, failure, notice: None,
             busy: false, cancelled: Arc::new(AtomicBool::new(false)) }
     }
@@ -85,34 +122,49 @@ impl Translation {
     }
 
     fn start(&mut self, target: Option<&'static str>, forget: bool, cx: &mut Context<Self>) {
+        self.operate(target.map(Task::Translate), forget, cx);
+    }
+
+    fn write(&mut self, cx: &mut Context<Self>) { self.operate(Some(Task::Write), false, cx); }
+
+    fn operate(&mut self, task: Option<Task>, forget: bool, cx: &mut Context<Self>) {
         if self.busy || self.cancelled.load(Ordering::SeqCst) { return; }
         self.failure = None;
         self.notice = None;
         let config = match self.connection(cx) { Ok(c) => c, Err(e) => { self.failure = Some(e); cx.notify(); return; } };
-        if target.is_some() {
+        let writing = self.writing();
+        let source = self.prompt.as_ref().map(|prompt| prompt.read(cx).text().to_string())
+            .unwrap_or_else(|| self.source.clone());
+        if let Some(task) = task {
             self.output.clear();
+            self.origin = None;
             if !config.enabled { self.failure = Some(Failure::Disabled); cx.notify(); return; }
-            if let Err(e) = transport::source(&self.source) { self.failure = Some(e); cx.notify(); return; }
+            if matches!(task, Task::Write) != writing { self.failure = Some(Failure::Configuration); cx.notify(); return; }
+            if let Err(e) = transport::source(&source) { self.failure = Some(e); cx.notify(); return; }
         }
         let store = self.store.clone().expect("validated settings");
         let dir = store.path().parent().expect("settings folder").to_path_buf();
         let secret = self.secret.read(cx).text().to_string();
-        let source = self.source.clone();
+        let origin = task.map(|task| crate::trace::Origin { model: config.model.clone(), target: task.target() });
         let cancelled = self.cancelled.clone();
         self.busy(true, cx);
-        log::info!("translation: {} started", if target.is_some() { "request" } else { "configuration" });
+        let operation = if writing { "writing" } else { "translation" };
+        log::info!("{operation}: {} started", if task.is_some() { "request" } else { "configuration" });
         cx.notify();
         let (send, receive) = futures::channel::oneshot::channel();
         let started = std::thread::Builder::new().name("ely-translation".into()).spawn(move || {
             let result = (|| {
                 if cancelled.load(Ordering::SeqCst) { return Err(Failure::Disabled); }
-                if let Some(target) = target {
+                if let Some(task) = task {
                     let saved;
                     let key = if config.use_key {
                         saved = if secret.is_empty() { config::read_key(&dir, &config.endpoint)? } else { secret };
                         Some(saved.as_str())
                     } else { None };
-                    transport::translate(&config, &source, target, key, &cancelled).map(Some)
+                    match task {
+                        Task::Translate(target) => transport::translate(&config, &source, target, key, &cancelled),
+                        Task::Write => transport::write(&config, &source, key, &cancelled),
+                    }.map(Some)
                 } else if forget {
                     config::forget_key(&dir, &config.endpoint)?;
                     Ok(None)
@@ -135,14 +187,15 @@ impl Translation {
                 panel.busy(false, cx);
                 if panel.cancelled.load(Ordering::SeqCst) { return; }
                 match result {
-                    Ok(Some(output)) => { panel.output = output; panel.notice = Some("translation.ready"); }
+                    Ok(Some(output)) => { panel.output = output; panel.origin = origin;
+                        panel.notice = Some(if writing { "writing.ready" } else { "translation.ready" }); }
                     Ok(None) => {
                         panel.secret.update(cx, |field, cx| field.set_text("", cx));
                         panel.notice = Some(if forget { "translation.forgotten" } else { "translation.saved" });
                     }
                     Err(failure) => panel.failure = Some(failure),
                 }
-                log::info!("translation: operation finished, success={}", panel.failure.is_none());
+                log::info!("{operation}: operation finished, success={}", panel.failure.is_none());
                 cx.notify();
             });
         }).detach();
@@ -151,30 +204,45 @@ impl Translation {
 
 pub fn menu(cx: &App) -> Menu {
     Menu::new(Docs::text(cx, "translation.menu", &[]))
-        .items([MenuItem::action(Docs::text(cx, "translation.title", &[]), TranslateSelection)])
+        .items([
+            MenuItem::action(Docs::text(cx, "translation.title", &[]), TranslateSelection),
+            MenuItem::action(Docs::text(cx, "writing.title", &[]), WriteText),
+            MenuItem::separator(),
+            MenuItem::action(Docs::text(cx, "trace.toggle", &[]), crate::trace::ToggleTraceMode),
+            MenuItem::action(Docs::text(cx, "trace.title", &[]), crate::trace::ShowTraces),
+        ])
 }
 
 impl Docs {
-    pub fn on_translate(&mut self, _: &TranslateSelection, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn on_write(&mut self, _: &WriteText, window: &mut Window, cx: &mut Context<Self>) {
         if self.dialog.is_some() || self.core.dialog.is_some() { return; }
-        let Some(id) = self.core.active else { return; };
         self.dialog_asked += 1;
-        let asked = self.dialog_asked;
-        self.ask_in(id, |worker, doc| doc.selection_text(worker), move |docs, read, window, cx| {
-            if docs.dialog_asked != asked || docs.dialog.is_some() || docs.core.dialog.is_some() { return; }
-            match read {
-                Ok(source) => {
-                    if let Err(failure) = transport::source(&source) {
-                        let text = Docs::text(cx, failure.key(), &[]);
-                        return docs.toast(text, Severity::Warning, cx);
-                    }
-                    let owner = cx.weak_entity();
-                    let panel = cx.new(|cx| Translation::new(owner, source, window, cx));
-                    docs.dialog = Some(Dialog::Translation(panel));
-                    cx.notify();
-                }
-                Err(error) => docs.engine_failed(&error.to_string(), cx),
-            }
-        }, cx);
+        let owner = cx.weak_entity();
+        let panel = cx.new(|cx| {
+            let mut panel = Translation::new_writing(owner, window, cx);
+            panel.trace_mode = self.trace_mode;
+            panel
+        });
+        self.dialog = Some(Dialog::Translation(panel));
+        cx.notify();
+    }
+
+    pub fn on_translate(&mut self, _: &TranslateSelection, _: &mut Window, cx: &mut Context<Self>) {
+        self.open_selection(crate::utilities::selection::Action::Translate, cx);
+    }
+
+    pub(crate) fn translate_text(&mut self, source: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(failure) = transport::source(&source) {
+            let text = Docs::text(cx, failure.key(), &[]);
+            return self.toast(text, Severity::Warning, cx);
+        }
+        let owner = cx.weak_entity();
+        let panel = cx.new(|cx| {
+            let mut panel = Translation::new(owner, source, window, cx);
+            panel.trace_mode = self.trace_mode;
+            panel
+        });
+        self.dialog = Some(Dialog::Translation(panel));
+        cx.notify();
     }
 }

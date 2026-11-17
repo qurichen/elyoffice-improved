@@ -18,6 +18,7 @@ Ely Office 的自有代码以 AGPL-3.0-or-later 发布，全文在仓库根的 `
 
 | 依赖 | 许可 | 随包 | 应用 |
 | --- | --- | --- | --- |
+| watermarks-remover 码点规则参考/保守改写（5a62be6） | MIT | 原版权与许可全文、[来源及差异](file-marks-sources.md)；不引入服务或容器清理器 | Doc |
 | LibreOffice 26.2.6.3 | MPL-2.0 等 | LICENSE、NOTICE、CREDITS；修改以补丁形式在源码包里，基于钉住的提交 8221e31 | Doc、Table、Show |
 | 英文拼写词典（dictionaries 子模块 9925407） | 见词典目录内许可 | 随词典目录 | Doc、Table、Show |
 | MuPDF 1.28.5 | AGPL-3.0 | COPYING，编进去的每个第三方库与每组内嵌字体的许可（按实际构建） | PDF |

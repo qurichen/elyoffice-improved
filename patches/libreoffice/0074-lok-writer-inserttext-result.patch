@@ -1,0 +1,18 @@
+Report successful Writer InsertText dispatches, including grouped typing.
+
+--- a/sw/source/uibase/shells/textsh.cxx
++++ b/sw/source/uibase/shells/textsh.cxx
+@@ -150,8 +150,12 @@
+     switch( nSlot )
+     {
+     case FN_INSERT_STRING:
+-        if( pItem )
++        if (pItem && rSh.CanInsert())
++        {
+             rSh.InsertByWord(static_cast<const SfxStringItem *>(pItem)->GetValue());
++            rReq.SetReturnValue(SfxBoolItem(FN_INSERT_STRING, true));
++            rReq.Done();
++        }
+         break;
+ 
+     case FN_INSERT_SOFT_HYPHEN:

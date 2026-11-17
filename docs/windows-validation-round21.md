@@ -161,7 +161,7 @@ worker复用第17轮，SAL及72内核补丁未变，不记作新的C++或worker�
 
 ## 收尾
 
-[正式独立R1](reviews/round21-clock-r1.md)结论为恢复存储范围PASS，
+[正式独立R1](../tasks/reviews/local-round21-clock-r1.md)结论为恢复存储范围PASS，
 首轮输入abort仍FAIL且未修。报告从本地审查结果逐字节归档，SHA-256为
 `E454F5A745B7ECA1944C99898837D0E89E93055BBBAC8C14B62446703C59A79B`。
 三个本轮任务在正式审查后勾选；没有将后续输入问题写成完成。
